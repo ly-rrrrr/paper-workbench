@@ -1,0 +1,148 @@
+# Paper Workbench · 论文阅读 + 论文手搓工作台
+
+**English** | [中文](#中文)
+
+Two tools in one local app: a **paper reader** that puts the original arXiv PDF side by side with an aligned translation, and a **hand-rewriting workbench** where you turn an AI-generated draft, sentence by sentence and by your own hand, into writing that sounds like *you*.
+
+- **Paper reading** – enter an arXiv ID (or upload a PDF). The original PDF is rendered untouched on the left, the translation on the right, aligned sentence by sentence or paragraph by paragraph; hover or click to highlight the same sentence on both sides. Translation via any OpenAI-compatible LLM API, DeepL, Google, or your ChatGPT subscription (official *Sign in with ChatGPT*).
+- **Hand-rewriting workbench** – the AI draft stays read-only on the left, your own revision lives on the right. Pick a sentence or a paragraph, rewrite it, see the diff against the AI text, undo anything. Every edit is logged as a trace (before / after / context) you can review or export.
+- **Math-aware** – KaTeX rendering for `$…$` / `$$…$$`; formulas are never split and are masked before translation.
+- **Private by design** – pure Python standard library + SQLite, no third-party packages, no build step. All data (drafts, edits, API keys, login tokens, PDFs) stays in `data/` on your machine.
+
+![Paper reading: original PDF on the left, aligned translation on the right](docs/screenshots/reading.png)
+
+![Rewrite workbench: AI draft on the left, your revision on the right](docs/screenshots/workbench.png)
+
+![Sentence-level editing with diff against the AI text and live formula preview](docs/screenshots/workbench-edit.png)
+
+<sub>Screenshots use a made-up demo draft and the public pdf.js sample paper (Gal et al., PLDI 2009) with a hand-written demo translation.</sub>
+
+## Download & run
+
+**Option A – ready-to-run build (no Python needed).** Go to [Releases](../../releases/latest) and download the zip for your system:
+
+| System | File | How to start |
+| --- | --- | --- |
+| Windows 10/11 (x64) | `PaperWorkbench-windows-x64.zip` | unzip, double-click `PaperWorkbench.exe` |
+| macOS (Apple Silicon) | `PaperWorkbench-macos-arm64.zip` | unzip, then in Terminal: `xattr -dr com.apple.quarantine PaperWorkbench && ./PaperWorkbench` |
+| macOS (Intel) | – | run from source (Option B) |
+| Linux (x64) | `PaperWorkbench-linux-x64.zip` | unzip, `./PaperWorkbench` |
+
+The binaries are not code-signed, so Windows SmartScreen may say "Windows protected your PC" → *More info* → *Run anyway*; macOS needs the `xattr` command above (or right-click → Open). Data is stored in a `data/` folder next to the executable.
+
+**Option B – from source (Python 3.8+).**
+
+```bash
+git clone https://github.com/ly-rrrrr/paper-workbench.git
+cd paper-workbench
+python3 app/server.py          # or: Windows double-click start.bat, macOS double-click start.command, Linux ./start.sh
+```
+
+The browser opens `http://127.0.0.1:8765/` automatically (the next free port is used if 8765 is taken). Close the window / press Ctrl+C to stop. Options: `--port 8800`, `--db other.db`, `--export-dir dir`, `--no-browser`.
+
+Translation needs an API key (Settings → 翻译接口) or a ChatGPT sign-in; the rewrite workbench works fully offline. The UI is currently in Chinese.
+
+## Build it yourself
+
+```bash
+pip install pyinstaller
+pyinstaller --onefile --name PaperWorkbench --paths app --add-data "app/static:static" app/server.py
+# → dist/PaperWorkbench(.exe)
+```
+
+Pushing a tag like `v0.5.0` runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds Windows / macOS / Linux binaries and attaches them to a GitHub Release.
+
+---
+
+<a id="中文"></a>
+
+# 中文说明
+
+两个工具，一个本地应用：
+
+- **论文阅读**：输入 arXiv 编号（或上传 PDF），左边是一个字不改的原版 PDF，右边是逐句对齐的译文，鼠标移到哪句，两边一起高亮。
+- **论文手搓工作台**：左栏 AI 初稿，右栏你的修改稿；逐句或逐段改写，实时看到与 AI 原文的差异，每次修改都会记成一条轨迹，可以回看和导出。
+
+当前版本 **v0.5**：论文阅读（原版 PDF + 逐页译文对照）和改写工作台（导入、双栏对照、按句 / 按段改写、撤销、修改轨迹、导出）都可以用。
+
+## 下载与启动
+
+**方式一：直接下载可执行文件（不用装 Python）**。到 [Releases](../../releases/latest) 下载对应系统的压缩包：
+
+- Windows：解压后双击 `PaperWorkbench.exe`。第一次运行如果出现“Windows 已保护你的电脑”，点“更多信息 → 仍要运行”（程序没有做代码签名）。
+- macOS：解压后在终端运行 `xattr -dr com.apple.quarantine PaperWorkbench && ./PaperWorkbench`（或右键 → 打开）。目前只提供 Apple 芯片版本，Intel Mac 请用下面的源码方式启动。
+- Linux：解压后 `./PaperWorkbench`。
+
+数据存在可执行文件旁边的 `data/` 文件夹里。
+
+**方式二：从源码运行（需要 Python 3.8 以上，不用装任何第三方包）**
+
+- Windows：双击 `start.bat`
+- macOS：双击 `start.command`，或终端里 `./start.sh`
+- Linux：`./start.sh`
+- 或者直接：`python app/server.py`
+
+浏览器会自动打开 `http://127.0.0.1:8765/`（端口被占用时会顺延）。关掉启动窗口就停止。常用参数：`--port 8800`、`--db 其他路径.db`、`--export-dir 其他目录`、`--no-browser`。
+
+**改动存在哪里**：每次“写入右栏”都会马上存进 `data/workbench.db`，**不会改动你导入的原文件**。备份时复制这个文件即可。翻译接口的 Key、ChatGPT 登录凭证、下载的 PDF 也都在 `data/` 里，只在本机，已在 `.gitignore` 中排除。
+
+## 论文阅读
+
+顶栏点“论文阅读”。
+
+- **打开论文**：填 arXiv 编号或链接（`1706.03762`、`arXiv:2305.14314v2`、`https://arxiv.org/abs/…` 都行），会下载原版 PDF 存到 `data/pdfs/`；也可以“上传本地 PDF”。打开过的论文会留在列表里，下次直接接着读。
+- **对照**：左栏是原版 PDF 页面（pdf.js 渲染，放在 `app/static/vendor/pdfjs`，离线可用），一个字不改；右栏是这一页的译文，和左边逐页对齐。“按句 / 按段”切换粒度；鼠标移到右栏哪句（段），左边 PDF 上对应位置会盖一层黄色高亮，反过来在 PDF 上移动也一样；单击任意一句（段），两栏对应位置固定高亮（再点一次取消）；双击右栏译文才弹出小卡片，可以重新翻译、修改译文、复制译文。`Alt+↓/↑` 换一句，`Esc` 收起。
+- **识别的局限**：句子和段落是从 PDF 文字层按版面推出来的，支持单栏和双栏。跨栏、跨页的句子会出现两块高亮；公式很密的句子高亮可能略有偏差；图里的文字、页眉页脚、脚注、参考文献和首页作者信息不翻译；独立公式不翻译，右栏写“公式，见左侧原文”。扫描版或文字层是乱码的 PDF 没法识别。
+- **旧论文**：v0.3 时打开的论文（HTML 版）在“打开论文”菜单里点“重新识别原文”，会换成 PDF 对照，已有的译文能对上原句的都会自动保留。
+- **公式**：送去翻译前把公式换成占位符，翻译回来再原样换回。
+- **翻译接口**（设置页“翻译接口”）：
+  - 大模型接口（OpenAI 兼容格式，推荐）：内置 DeepSeek、通义千问、Kimi、智谱、硅基流动、OpenAI、Ollama 预设，填 Key 即可；支持术语表。
+  - ChatGPT 订阅：选“ChatGPT 订阅”，点“用 ChatGPT 账号登录”，在 OpenAI 官方页面登录你的 Plus / Pro 账号并同意授权（OpenAI 官方的 Sign in with ChatGPT，面向本机运行的个人项目开放）。翻译用订阅里的额度，不用 API Key；用量在 ChatGPT 的“设置 → Usage”里看。登录凭证存在 `data/chatgpt-auth.json`，只在本机；登录时会在本机 127.0.0.1:1455 临时开一个回调端口（被占用会顺延）。连 OpenAI 同样走上面的“网络代理”设置。
+  - DeepL：填 Auth Key。
+  - Google 翻译网页接口：不用 Key，但国内网络通常需要代理。
+  - 可选译成简体中文、繁体中文、日语、韩语；“同时翻译几段”控制并发。
+- 打开新论文后不会自动翻译，点“翻译全文”开始，随时可以停止、继续；“打开论文”菜单里可以导出中英对照 Markdown。
+- 数据同样存在 `data/workbench.db`：`documents.kind = 'reading'` 的是阅读的论文，译文在 `units.trans_text`，每句在 PDF 上的位置在 `units.anchor`，不影响改写稿。
+
+## 论文手搓工作台
+
+- **导入初稿**：粘贴文字，或选 / 拖入 .txt、.md 文件。空行分段，`#` 开头当标题，```` ``` ```` 和 `$$` 包住的块整段保留不切句。导入后左右两栏完全一致。
+- **公式与格式**：`$…$`、`\(…\)` 行内公式和 `$$…$$`、`\[…\]` 独立公式用 KaTeX 渲染（已放在 `app/static/vendor/katex`，离线可用），`**加粗**`、`*斜体*`、`` `代码` `` 也会显示出来。改写框里仍是原始文字，带公式时下方会给出排版预览。切句时不会把公式和加粗内容从中间切开。
+- **改标题**：点左栏或右栏的任意章节标题即可改写，同样记入修改轨迹、可撤销；页面左上角点初稿标题可以改初稿名。
+- **双栏对照**：每段左右对齐。改过的句子在右栏标绿，左栏对应句加下划线。
+- **按句 / 按段选取**：点左栏或右栏任意一句（段），右栏下方展开改写框，实时显示和 AI 原文的差异。按段改写后会按句重新对齐，多出的句子并入最后一句，少了的标为“已删去”。
+- **手动改写**：写入、写入并改下一句、恢复 AI 原文、放弃改动；切走时没写入的文字会留作草稿。每句都能看到自己的修改记录，一键“用这版”。
+- **撤销**：工具栏“撤销”或 `Ctrl+Z`（不在输入框里时），可以一直往回撤。
+- **写作轨迹**：统计改了多少句、整篇改动幅度、平均每次改动，列出每次修改的前后对比，可以跳回原句。
+- **导出**：修改稿 Markdown / 纯文本、AI 初稿原文、修改轨迹 JSONL；可以下载，也可以一键保存到 `exports/`。
+
+快捷键：`Ctrl+Enter` 写入，`Ctrl+Shift+Enter` 写入并到下一句，`Alt+↓/↑` 换一句，`Esc` 收起。
+
+## 目录
+
+```
+start.bat / start.sh / start.command   启动脚本（Windows / Linux·macOS / macOS 双击）
+app/
+  server.py              本地服务：Python 标准库 http.server + sqlite3
+  reading.py             论文阅读：arXiv 抓取、PDF / LaTeXML 解析、翻译接口
+  chatgpt_auth.py        用 ChatGPT 账号登录（OAuth + PKCE）
+  static/                页面（index.html、style.css、app.js 改写、read.js 阅读、pdflayout.js 版面识别；无框架无构建）
+  static/vendor/         KaTeX、pdf.js（离线使用，各自的许可证在对应目录）
+data/                    本地数据（首次启动时生成，不进 git）
+exports/                 “保存到 exports 文件夹”的输出
+docs/screenshots/        截图
+.github/workflows/       打包并发布 Windows / macOS / Linux 可执行文件
+```
+
+## 自己打包
+
+```bash
+pip install pyinstaller
+pyinstaller --onefile --name PaperWorkbench --paths app --add-data "app/static:static" app/server.py
+```
+
+推送 `v*` 标签（如 `git tag v0.5.0 && git push --tags`）会自动在 GitHub Actions 上打出三个系统的版本并发布到 Releases。
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。`app/static/vendor/` 下的 KaTeX（MIT）和 pdf.js（Apache-2.0）遵循各自的许可证。

@@ -1,0 +1,19 @@
+# 本地数据：数据库、登录凭证、API Key、下载的 PDF —— 绝不提交
+data/
+exports/
+*.db
+*.db-journal
+chatgpt-auth.json
+chatgpt-host.json
+.env
+
+# Python / 打包
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+
+# 系统
+.DS_Store
+Thumbs.db

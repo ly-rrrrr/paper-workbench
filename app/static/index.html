@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>论文手搓工作台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%23FFE4EB'/%3E%3Cpath d='M12 19h7M15.5 5.5a1.8 1.8 0 0 1 2.6 2.6L8 18.2l-3.4.8.8-3.4Z' fill='none' stroke='%23C23B66' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+    </div>
+    <div class="brand-text">
+      <span class="brand-name">论文手搓工作台</span>
+      <span class="brand-sub" id="brand-sub" title="点击修改初稿标题">还没有导入初稿</span>
+    </div>
+  </div>
+  <nav class="nav" aria-label="主导航">
+    <a href="#work" data-view="work">工作台</a>
+    <a href="#read" data-view="read">论文阅读</a>
+    <a href="#insights" data-view="insights">写作轨迹</a>
+    <a href="#settings" data-view="settings">设置</a>
+  </nav>
+  <div class="status-chips">
+    <a class="chip chip-green" id="save-chip" href="#settings" title="改动随写随存到本机数据文件，点这里看位置"><span class="dot"></span>已存到本机</a>
+  </div>
+</header>
+
+<main>
+  <!-- 工作台 -->
+  <section id="view-work" class="view" hidden>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="选取粒度">
+        <button type="button" data-mode="sent" aria-pressed="true">按句</button>
+        <button type="button" data-mode="para" aria-pressed="false">按段</button>
+      </div>
+      <span class="hint" id="mode-hint">点一下左栏或右栏的任意一句，就能在右栏改写它</span>
+      <div class="toolbar-right">
+        <label class="doc-pick" title="切换初稿">
+          <span class="sr-only">当前初稿</span>
+          <select id="doc-select"></select>
+        </label>
+        <span class="counter" id="counter"></span>
+        <button type="button" class="btn" id="btn-undo" title="撤销上一次写入（Ctrl+Z）">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+          撤销
+        </button>
+        <button type="button" class="btn" id="btn-import">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+          导入初稿
+        </button>
+        <div class="menu-wrap">
+          <button type="button" class="btn btn-primary" id="btn-export" aria-haspopup="menu" aria-expanded="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+            导出修改稿
+          </button>
+          <div class="menu" id="export-menu" role="menu" hidden>
+            <span class="menu-lbl">下载到浏览器的下载文件夹</span>
+            <a role="menuitem" data-export="md">修改稿 · Markdown (.md)</a>
+            <a role="menuitem" data-export="txt">修改稿 · 纯文本 (.txt)</a>
+            <a role="menuitem" data-export="ai-md">AI 初稿原文 (.md)</a>
+            <a role="menuitem" data-export="jsonl">修改轨迹 (.jsonl)</a>
+            <span class="menu-lbl">直接存进项目的 exports 文件夹</span>
+            <a role="menuitem" data-save="md">保存修改稿 (.md)</a>
+            <a role="menuitem" data-save="jsonl">保存修改轨迹 (.jsonl)</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="work-empty" class="empty" hidden>
+      <div class="empty-card">
+        <div class="empty-icon" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
+        </div>
+        <h2>先放一份 AI 初稿进来</h2>
+        <p>支持粘贴文字，或选择 .txt / .md 文件。导入后左右两栏内容一致：左边是只读的 AI 初稿，右边是你的修改稿。</p>
+        <div class="empty-actions">
+          <button type="button" class="btn btn-primary" data-act="import">导入初稿</button>
+          <button type="button" class="btn" data-act="sample">先用示例试试</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="compare" class="compare" hidden></div>
+
+    <div class="footbar" id="footbar" hidden>
+      <div class="foot-text">
+        <span><span class="dot dot-accent" aria-hidden="true"></span>每次“写入右栏”都会马上存进本机的数据文件 <code>data/workbench.db</code>，<b>不会改动你导入的原文件</b>。需要拿到文件时，用右边的导出。</span>
+        <span class="muted">这份稿子已记录 <b id="trace-count">0</b> 条修改轨迹，<a href="#insights">查看写作轨迹</a>。</span>
+      </div>
+      <div class="foot-actions">
+        <button type="button" class="btn" data-export="md">下载修改稿 (.md)</button>
+        <button type="button" class="btn btn-primary" data-save="md">保存到 exports 文件夹</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 论文阅读 -->
+  <section id="view-read" class="view" hidden>
+    <div class="toolbar">
+      <div class="seg" id="r-seg" role="group" aria-label="对照粒度">
+        <button type="button" data-rmode="sent" aria-pressed="true">按句</button>
+        <button type="button" data-rmode="para" aria-pressed="false">按段</button>
+      </div>
+      <span class="hint" id="r-hint">鼠标移到任意一句，左右两栏会一起高亮</span>
+      <div class="toolbar-right">
+        <label class="doc-pick" id="r-pick" title="切换论文">
+          <span class="sr-only">当前论文</span>
+          <select id="r-select"></select>
+        </label>
+        <span class="counter" id="r-counter"></span>
+        <button type="button" class="btn" id="r-translate">翻译全文</button>
+        <div class="menu-wrap">
+          <button type="button" class="btn btn-primary" id="r-open" aria-haspopup="dialog" aria-expanded="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            打开论文
+          </button>
+          <div class="menu r-pop" id="r-pop" hidden>
+            <form class="r-fetch" data-fetch>
+              <label class="small muted" for="r-id">arXiv 编号或链接</label>
+              <div class="fake-input"><input id="r-id" name="aid" type="text" placeholder="例如 1706.03762" autocomplete="off"><button class="btn btn-primary" type="submit">获取原文</button></div>
+            </form>
+            <a role="menuitem" data-r="upload">或上传本地 PDF…</a>
+            <span class="menu-lbl">这篇论文</span>
+            <a role="menuitem" data-r="export">导出中英对照 (.md)</a>
+            <a role="menuitem" data-r="refetch">重新识别原文（保留已有译文）</a>
+            <a role="menuitem" data-r="retranslate">清空译文，全部重新翻译</a>
+            <a role="menuitem" data-r="delete" class="danger">从阅读列表删除</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="r-empty" class="empty" hidden>
+      <div class="empty-card">
+        <div class="empty-icon" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2Z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7Z"/></svg>
+        </div>
+        <h2>输入 arXiv 编号，开始对照阅读</h2>
+        <p>左栏是原版 PDF，一个字不改；右栏是逐页对应的译文。可以一句一句或一段一段对照，鼠标移到哪句，两边就一起亮起来。</p>
+        <form class="r-fetch r-fetch-big" data-fetch>
+          <div class="fake-input"><input name="aid" type="text" placeholder="arXiv 编号或链接，例如 1706.03762" autocomplete="off"><button class="btn btn-primary" type="submit">获取原文</button></div>
+        </form>
+        <p class="small"><button type="button" class="link-btn" data-upload>没有 arXiv 编号？上传本地 PDF</button></p>
+        <p class="small muted r-cfg-note" id="r-cfg-note"></p>
+      </div>
+    </div>
+
+    <div id="r-head" class="r-head" hidden></div>
+    <div id="r-compare" class="compare reading" hidden></div>
+    <input type="file" id="r-file" accept=".pdf,application/pdf" hidden>
+  </section>
+
+  <!-- 写作轨迹 -->
+  <section id="view-insights" class="view" hidden>
+    <div class="page-head">
+      <div>
+        <h1>写作轨迹</h1>
+        <p class="muted" id="ins-sub">每一次写入右栏都会留下一条记录。</p>
+      </div>
+      <button type="button" class="btn" id="btn-export-jsonl">导出轨迹 (.jsonl)</button>
+    </div>
+    <div class="tiles" id="ins-tiles"></div>
+    <div class="panel">
+      <div class="panel-head"><h2>最近的修改</h2><span class="muted small">从新到旧，最多显示 200 条</span></div>
+      <ol class="trace-list" id="ins-list"></ol>
+    </div>
+  </section>
+
+  <!-- 设置 -->
+  <section id="view-settings" class="view" hidden>
+    <div class="page-head"><div><h1>设置</h1><p class="muted">本地数据和论文阅读用的翻译接口。</p></div></div>
+    <div class="grid2">
+      <div class="panel">
+        <div class="panel-head"><h2>当前初稿</h2></div>
+        <form id="rename-form" class="row-form">
+          <label for="rename-input" class="small muted">标题</label>
+          <div class="fake-input"><input id="rename-input" type="text"><button class="btn" type="submit">保存标题</button></div>
+        </form>
+        <div class="danger-row">
+          <span class="small muted">删除后，这份初稿的修改稿和修改轨迹都会一起删除，不能恢复。建议先导出。</span>
+          <button type="button" class="btn btn-danger" id="btn-delete-doc">删除这份初稿</button>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>本地数据</h2></div>
+        <dl class="kv" id="info-kv"></dl>
+        <p class="small muted">备份时复制这个数据文件即可。API Key 将来也只存在这里，导出轨迹时不会带上。</p>
+      </div>
+      <div class="panel" id="tr-panel">
+        <div class="panel-head"><h2>翻译接口 · 论文阅读用</h2><span class="tag" id="tr-state">未配置</span></div>
+        <form id="tr-form" class="tr-form">
+          <label class="small muted" for="tr-provider">用哪个翻译</label>
+          <select id="tr-provider" class="input">
+            <option value="openai">大模型接口（OpenAI 兼容格式，推荐）</option>
+            <option value="chatgpt">ChatGPT 订阅（用 Plus / Pro 账号登录，不用 Key）</option>
+            <option value="deepl">DeepL</option>
+            <option value="google">Google 翻译（不用 Key，需要能访问 Google）</option>
+          </select>
+          <div class="tr-group" data-for="openai">
+            <label class="small muted" for="tr-preset">服务商</label>
+            <select id="tr-preset" class="input">
+              <option value="">自己填</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="qwen">通义千问（阿里云百炼）</option>
+              <option value="kimi">Kimi（月之暗面）</option>
+              <option value="glm">智谱 GLM</option>
+              <option value="siliconflow">硅基流动</option>
+              <option value="openai">OpenAI</option>
+              <option value="ollama">Ollama（本机模型）</option>
+            </select>
+            <label class="small muted" for="tr-base">接口地址（Base URL）</label>
+            <input id="tr-base" class="input" type="text" placeholder="https://api.deepseek.com/v1">
+            <label class="small muted" for="tr-model">模型名称</label>
+            <input id="tr-model" class="input" type="text" placeholder="deepseek-chat">
+            <label class="small muted" for="tr-key">API Key</label>
+            <input id="tr-key" class="input" type="password" autocomplete="off" placeholder="sk-…">
+          </div>
+          <div class="tr-group" data-for="deepl">
+            <label class="small muted" for="tr-dkey">DeepL Auth Key（免费版以 :fx 结尾）</label>
+            <input id="tr-dkey" class="input" type="password" autocomplete="off">
+          </div>
+          <div class="tr-group" data-for="chatgpt">
+            <p class="small muted cg-intro">用 OpenAI 官方的“Sign in with ChatGPT”登录你的 Plus / Pro 账号，翻译用订阅里的额度，不用 API Key，也不另外付费。登录在 OpenAI 自己的页面完成，凭证只存在本机 <code>data/</code> 文件夹。</p>
+            <div class="cg-box">
+              <div class="cg-status" id="cg-status">正在查看登录状态…</div>
+              <div class="cg-actions">
+                <button type="button" class="btn btn-primary" id="cg-login">用 ChatGPT 账号登录</button>
+                <button type="button" class="btn" id="cg-logout" hidden>退出登录</button>
+              </div>
+            </div>
+            <label class="small muted" for="cg-model">模型</label>
+            <select id="cg-model" class="input"><option value="">登录后可选</option></select>
+          </div>
+          <p class="tr-group small muted" data-for="google">走 Google 翻译的网页接口，不用注册。国内网络通常需要代理；遇到限流可以换成大模型接口。</p>
+          <div class="tr-row">
+            <div><label class="small muted" for="tr-lang">译成</label><select id="tr-lang" class="input"></select></div>
+            <div><label class="small muted" for="tr-conc">同时翻译几段</label><input id="tr-conc" class="input" type="number" min="1" max="8" value="3"></div>
+          </div>
+          <label class="small muted" for="tr-proxy">网络代理（也用于抓取 arXiv）</label>
+          <input id="tr-proxy" class="input" type="text" autocomplete="off" placeholder="留空＝跟随系统代理；填 direct＝不走代理；或填 http://127.0.0.1:7890">
+          <p class="small muted tr-proxy-now" id="tr-proxy-now"></p>
+          <label class="small muted" for="tr-gloss">术语表（可不填，每行一条，例如 attention = 注意力；只对大模型接口和 ChatGPT 订阅生效）</label>
+          <textarea id="tr-gloss" class="input tr-gloss" rows="3" placeholder="fine-tuning = 微调&#10;retrieval-augmented generation = 检索增强生成"></textarea>
+          <p class="tr-result small" id="tr-result" hidden></p>
+          <div class="modal-actions">
+            <button type="button" class="btn" id="tr-test">测试翻译</button>
+            <button type="submit" class="btn btn-primary">保存</button>
+          </div>
+          <p class="small muted">Key 只存在本机的数据文件里，页面上不会再显示完整的 Key。</p>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>快捷键</h2></div>
+        <dl class="kv keys">
+          <dt><kbd>Ctrl</kbd> + <kbd>Enter</kbd></dt><dd>写入右栏</dd>
+          <dt><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Enter</kbd></dt><dd>写入并改下一句（段）</dd>
+          <dt><kbd>Alt</kbd> + <kbd>↓</kbd> / <kbd>↑</kbd></dt><dd>跳到下一句 / 上一句，未写入的文字会留作草稿</dd>
+          <dt><kbd>Esc</kbd></dt><dd>收起改写框</dd>
+          <dt><kbd>Ctrl</kbd> + <kbd>Z</kbd></dt><dd>不在输入框里时，撤销上一次写入</dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 导入弹窗 -->
+<div class="modal" id="import-modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="import-title">
+    <div class="modal-head">
+      <h2 id="import-title">导入 AI 初稿</h2>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <label class="small muted" for="import-name">标题（可不填，默认取第一个标题或文件名）</label>
+    <input id="import-name" type="text" class="input" placeholder="例如 Retrieval-Augmented Style Alignment">
+    <div class="import-src">
+      <label class="small muted" for="import-text">粘贴初稿正文，或者把文件拖到下面</label>
+      <label class="btn btn-small file-btn">选择 .txt / .md 文件<input type="file" id="import-file" accept=".txt,.md,.markdown,.tex,text/plain"></label>
+    </div>
+    <textarea id="import-text" class="input serif" rows="12" placeholder="# 1 Introduction&#10;&#10;Large language models (LLMs) have demonstrated remarkable capabilities..."></textarea>
+    <p class="small muted">空行分段，# 开头的行当作标题，``` 和 $$ 包住的块整段保留不切句。</p>
+    <p class="form-error" id="import-error" hidden></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close>取消</button>
+      <button type="button" class="btn btn-primary" id="import-go">导入并开始改写</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="vendor/katex/katex.min.js"></script>
+<script src="app.js"></script>
+<script src="vendor/pdfjs/pdf.min.js"></script>
+<script src="pdflayout.js"></script>
+<script src="read.js"></script>
+</body>
+</html>
