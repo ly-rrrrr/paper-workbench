@@ -158,26 +158,64 @@
     </div>
 
     <div id="r-lib" class="r-lib" hidden>
-      <div class="lib-bar">
-        <label class="lib-search">
-          <span class="sr-only">搜索论文</span>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="lib-q" type="search" placeholder="搜索标题、作者、标签、笔记或 arXiv 编号" autocomplete="off">
-        </label>
-        <div class="seg seg-sm" id="lib-status" role="group" aria-label="阅读状态"></div>
-        <label class="doc-pick lib-sort"><span class="small muted">排序</span>
-          <select id="lib-sort">
-            <option value="opened">最近打开</option>
-            <option value="added">最近加入</option>
-            <option value="grade">按分级</option>
-            <option value="progress">翻译进度</option>
-            <option value="title">标题</option>
-          </select>
-        </label>
+      <div class="lib-stats" id="lib-stats"></div>
+      <div class="lib-panel">
+        <div class="lib-bar">
+          <label class="lib-search">
+            <span class="sr-only">搜索论文</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="lib-q" type="search" placeholder="搜索标题、作者、arXiv 编号、会议期刊、标签或笔记" autocomplete="off">
+          </label>
+          <div class="seg seg-sm" id="lib-status" role="group" aria-label="阅读状态"></div>
+          <label class="doc-pick lib-sort"><span class="small muted">排序</span>
+            <select id="lib-sort">
+              <option value="opened">最近打开</option>
+              <option value="added">最近加入</option>
+              <option value="grade">按分级</option>
+              <option value="year">发表年份</option>
+              <option value="venue">会议 / 期刊</option>
+              <option value="progress">翻译进度</option>
+              <option value="title">标题</option>
+            </select>
+          </label>
+          <div class="seg seg-sm seg-icon" id="lib-layout" role="group" aria-label="显示方式">
+            <button type="button" data-layout="grid" title="卡片" aria-label="卡片"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg></button>
+            <button type="button" data-layout="list" title="列表" aria-label="列表"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg></button>
+          </div>
+        </div>
+        <div class="lib-filters">
+          <div class="lib-chips" id="lib-grades" role="group" aria-label="分级"></div>
+          <div class="lib-chips" id="lib-venues" role="group" aria-label="会议 / 期刊"></div>
+          <div class="lib-chips lib-tagbar" id="lib-tags" role="group" aria-label="标签"></div>
+        </div>
       </div>
-      <div class="lib-chips" id="lib-grades" role="group" aria-label="分级"></div>
-      <div class="lib-chips lib-tagbar" id="lib-tags" role="group" aria-label="标签"></div>
+      <div class="lib-note" id="lib-note" hidden></div>
       <div class="lib-list" id="lib-list"></div>
+    </div>
+    <div class="lib-modal" id="lib-modal" hidden>
+      <form class="lib-dialog" id="lib-form" role="dialog" aria-modal="true" aria-labelledby="lib-form-h">
+        <h3 id="lib-form-h">编辑论文信息</h3>
+        <p class="lib-form-title" id="lib-form-title"></p>
+        <label for="lf-venue">会议 / 期刊<span class="muted">（例如 NeurIPS 2023、TACL；留空表示预印本）</span></label>
+        <div class="lib-venue-row">
+          <input class="input" id="lf-venue" name="venue" autocomplete="off">
+          <select class="spick" id="lf-vtype" name="vtype" aria-label="类型">
+            <option value="conf">会议</option><option value="journal">期刊</option><option value="other">其他</option>
+          </select>
+          <button type="button" class="btn btn-small" id="lf-auto" title="重新从 arXiv、DBLP、Semantic Scholar 查">自动识别</button>
+        </div>
+        <p class="small muted lib-vsrc" id="lf-vsrc"></p>
+        <label for="lf-tags">标签<span class="muted">（用逗号分开）</span></label>
+        <input class="input" id="lf-tags" name="tags" autocomplete="off" placeholder="对比学习, 写作范本">
+        <label for="lf-notes">笔记</label>
+        <textarea id="lf-notes" name="notes" placeholder="这篇讲了什么、哪里值得学、和我的论文有什么关系…"></textarea>
+        <div class="lib-edit-act">
+          <button type="button" class="btn btn-small btn-danger lib-del" id="lf-del">删除这篇</button>
+          <span class="grow"></span>
+          <button type="button" class="btn btn-small" data-lib-close>取消</button>
+          <button type="submit" class="btn btn-small btn-primary">保存</button>
+        </div>
+      </form>
     </div>
 
     <div id="r-head" class="r-head" hidden></div>
