@@ -104,6 +104,11 @@
   <!-- 论文阅读 -->
   <section id="view-read" class="view" hidden>
     <div class="toolbar">
+      <button type="button" class="btn r-libbtn" id="r-libbtn" aria-pressed="false" title="管理读过和要读的论文：分级、状态、标签、笔记">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h4v16H4z"/><path d="M10 4h4v16h-4z"/><path d="m16.5 5 3.6-1 2.4 15.4-3.6.9z"/></svg>
+        论文库<span class="r-libn" id="r-libn"></span>
+      </button>
+      <button type="button" class="btn r-back" id="r-back" hidden></button>
       <div class="seg" id="r-seg" role="group" aria-label="对照粒度">
         <button type="button" data-rmode="sent" aria-pressed="true">按句</button>
         <button type="button" data-rmode="para" aria-pressed="false">按段</button>
@@ -150,6 +155,29 @@
         <p class="small"><button type="button" class="link-btn" data-upload>没有 arXiv 编号？上传本地 PDF</button></p>
         <p class="small muted r-cfg-note" id="r-cfg-note"></p>
       </div>
+    </div>
+
+    <div id="r-lib" class="r-lib" hidden>
+      <div class="lib-bar">
+        <label class="lib-search">
+          <span class="sr-only">搜索论文</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="lib-q" type="search" placeholder="搜索标题、作者、标签、笔记或 arXiv 编号" autocomplete="off">
+        </label>
+        <div class="seg seg-sm" id="lib-status" role="group" aria-label="阅读状态"></div>
+        <label class="doc-pick lib-sort"><span class="small muted">排序</span>
+          <select id="lib-sort">
+            <option value="opened">最近打开</option>
+            <option value="added">最近加入</option>
+            <option value="grade">按分级</option>
+            <option value="progress">翻译进度</option>
+            <option value="title">标题</option>
+          </select>
+        </label>
+      </div>
+      <div class="lib-chips" id="lib-grades" role="group" aria-label="分级"></div>
+      <div class="lib-chips lib-tagbar" id="lib-tags" role="group" aria-label="标签"></div>
+      <div class="lib-list" id="lib-list"></div>
     </div>
 
     <div id="r-head" class="r-head" hidden></div>

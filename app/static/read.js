@@ -15,8 +15,16 @@
     job: null,          // {total, done, stop, docId}
     cfg: null,
     unitIdx: {}, order: [], paraOrder: [], paraNo: {},
-    shown: false
+    shown: false,
+    view: store.get('rview') === 'lib' ? 'lib' : 'read',   // lib：论文库；read：对照阅读
+    lf: { q: '', status: 'all', grade: 'all', tag: null, sort: store.get('lsort') || 'opened' },
+    editLib: null       // 论文库里正在编辑标签 / 笔记的论文 id
   };
+
+  var GRADES = [['deep', '精读'], ['skim', '泛读'], ['archive', '存档']];
+  var GRADE_NAME = { deep: '精读', skim: '泛读', archive: '存档' };
+  var STATUSES = [['todo', '待读'], ['reading', '在读'], ['done', '已读']];
+  var STATUS_NAME = { todo: '待读', reading: '在读', done: '已读' };
 
   var PRESETS = {
     deepseek: ['https://api.deepseek.com/v1', 'deepseek-chat'],
@@ -71,13 +79,28 @@
   function loadCfg() {
     return api('translate/config').then(function (c) { R.cfg = c; return c; }).catch(function () { return null; });
   }
-  function loadDoc(id) {
+  function loadDoc(id, noMark) {
     return api('docs/' + id).then(function (doc) {
       R.doc = doc; R.sel = null; R.editing = false; R.pin = null;
       store.set('rdoc', String(doc.id));
       indexDoc();
       render();
+      if (!noMark) markOpened(doc);
     });
+  }
+  // 打开过就记一下时间（论文库按“最近打开”排序用）；待读的论文一打开就算在读
+  function markOpened(doc) {
+    var lib = doc.lib || {}, body = { opened: true };
+    if (lib.status === 'todo') body.status = 'reading';
+    api('docs/' + doc.id + '/lib', { method: 'POST', body: body, quiet: true }).then(function (l) {
+      if (R.doc && R.doc.id === doc.id) R.doc.lib = l;
+      var d = docInList(doc.id); if (d) d.lib = l;
+      if (body.status && R.view === 'read' && R.doc && R.doc.id === doc.id) renderHead();
+    }).catch(function () {});
+  }
+  function docInList(id) {
+    for (var i = 0; i < R.docs.length; i++) if (R.docs[i].id === id) return R.docs[i];
+    return null;
   }
 
   // ------------------------------------------------------------------ 渲染
@@ -86,7 +109,15 @@
     sel.innerHTML = R.docs.map(function (d) {
       return '<option value="' + d.id + '"' + (R.doc && d.id === R.doc.id ? ' selected' : '') + '>' + esc(d.title) + '</option>';
     }).join('');
-    $('#r-pick').hidden = R.docs.length < 2;
+    var lib = R.view === 'lib' && R.docs.length > 0;
+    $('#r-pick').hidden = lib || R.docs.length < 2;
+    $('#r-libbtn').setAttribute('aria-pressed', String(lib));
+    $('#r-libbtn').hidden = !R.docs.length;
+    $('#r-libn').textContent = R.docs.length ? String(R.docs.length) : '';
+    $('#r-back').hidden = !(lib && R.doc);
+    if (R.doc) $('#r-back').textContent = '← 回到《' + R.doc.title + '》';
+    $('#r-seg').hidden = lib;
+    $('#r-hint').hidden = lib;
     $$('#r-seg button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.rmode === R.mode)); });
     $('#r-hint').textContent = R.mode === 'sent' ? '单击一句，左右两栏对齐高亮；双击译文打开小卡片，可以重译或修改'
       : '单击一段，左右两栏对齐高亮；双击译文打开小卡片，可以重译这一段';
@@ -94,7 +125,7 @@
   }
 
   function renderCounter() {
-    var has = !!R.doc;
+    var has = !!R.doc && R.view !== 'lib';
     $('#r-translate').hidden = !has;
     $$('#r-pop [data-r]').forEach(function (a) { a.hidden = !has; });
     $('#r-pop .menu-lbl').hidden = !has;
@@ -119,13 +150,34 @@
 
   function render() {
     renderChrome();
-    var has = !!R.doc;
-    $('#r-empty').hidden = has;
+    var lib = R.view === 'lib' && R.docs.length > 0;
+    var has = !!R.doc && !lib;
+    $('#r-empty').hidden = has || lib;
+    $('#r-lib').hidden = !lib;
     $('#r-head').hidden = !has;
     $('#r-compare').hidden = !has;
+    if (lib) { renderLib(); return; }
     if (!has) { renderCfgNote(); return; }
     renderHead();
     renderCompare();
+  }
+
+  // 论文库 ⇄ 对照阅读。切回同一篇论文时不重画 PDF，保留原来读到的位置
+  function setView(v) {
+    if (v === R.view) return;
+    if (v === 'lib') R.readY = window.scrollY;
+    R.view = v; store.set('rview', v);
+    if (v === 'read' && R.doc && $('#r-compare').dataset.doc === String(R.doc.id)) {
+      renderChrome();
+      $('#r-lib').hidden = true; $('#r-empty').hidden = true;
+      $('#r-head').hidden = false; $('#r-compare').hidden = false;
+      renderHead();
+      var y = R.readY || 0;
+      requestAnimationFrame(function () { window.scrollTo(0, y); });
+      return;
+    }
+    render();
+    if (v === 'lib') window.scrollTo(0, 0);
   }
 
   function renderCfgNote() {
@@ -133,6 +185,19 @@
     if (!R.cfg) { el.innerHTML = ''; return; }
     el.innerHTML = R.cfg.ready ? '译文来自：' + esc(PROVIDER_NAME[R.cfg.provider]) + (modelOf(R.cfg) ? ' · ' + esc(modelOf(R.cfg)) : '') + '，译成' + esc(lang()) + '。<a href="#settings">改设置</a>'
       : '还没有配置翻译接口，原文照样能打开，翻译前先去 <a href="#settings">设置</a> 填一下。';
+  }
+
+  function gradePick(id, grade) {
+    return '<span class="gpick" role="group" aria-label="分级">' + GRADES.map(function (g) {
+      var on = grade === g[0];
+      return '<button type="button" class="g-' + g[0] + '" data-lib-grade="' + g[0] + '" data-id="' + id + '" aria-pressed="' + on + '" title="' +
+        (on ? '再点一次取消分级' : '标为' + g[1]) + '"><span class="g-dot g-' + g[0] + '"></span>' + g[1] + '</button>';
+    }).join('') + '</span>';
+  }
+  function statusPick(id, status) {
+    return '<select class="spick st-' + status + '" data-lib-status data-id="' + id + '" aria-label="阅读状态">' + STATUSES.map(function (st) {
+      return '<option value="' + st[0] + '"' + (st[0] === status ? ' selected' : '') + '>' + st[1] + '</option>';
+    }).join('') + '</select>';
   }
 
   function renderHead() {
@@ -147,7 +212,11 @@
     var trans = !cfg ? '' : cfg.ready
       ? '<span class="chip chip-green"><span class="dot"></span>' + esc(PROVIDER_NAME[cfg.provider]) + (modelOf(cfg) ? ' · ' + esc(modelOf(cfg)) : '') + ' → ' + esc(lang()) + '</span>'
       : '<a class="chip chip-warn" href="#settings"><span class="dot"></span>还没配置翻译接口，点这里去设置</a>';
+    var L = R.doc.lib || { status: 'reading', grade: null, tags: [] };
     $('#r-head').innerHTML =
+      '<div class="r-libctl">' + gradePick(R.doc.id, L.grade) + statusPick(R.doc.id, L.status) +
+      (L.tags && L.tags.length ? '<span class="lib-tags">' + L.tags.map(function (t) { return '<button type="button" class="lib-tag" data-lib-tagjump="' + esc(t) + '" title="在论文库里看同标签的论文">#' + esc(t) + '</button>'; }).join('') + '</span>' : '') +
+      '</div>' +
       '<div class="r-meta"><span class="pill">' + (m.id ? 'arXiv:' + esc(m.id) : '本地 PDF') + '</span>' + (m.published ? '<span class="muted small">' + esc(m.published) + '</span>' : '') +
       (au ? '<span class="muted small r-authors" title="' + esc(authors.join(', ')) + '">' + esc(au) + '</span>' : '') + '</div>' +
       '<div class="r-links">' + links.join('') + trans + '</div>' +
@@ -219,6 +288,7 @@
   }
 
   function renderCompare() {
+    $('#r-compare').dataset.doc = String(R.doc.id);
     if (isPdf()) { renderPdfCompare(); return; }
     var h = [];
     h.push('<div class="cell left head"><h2>英文原文</h2><span class="pill">只读</span></div>');
@@ -692,7 +762,7 @@
     fetch('/api/pdf/upload?name=' + encodeURIComponent(file.name), { method: 'POST', body: file }).then(function (r) {
       return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || '上传失败'); return d; });
     }).then(function (d) { return buildPdfDoc(d.key, d.meta); }).then(function (doc) {
-      R.doc = doc; R.sel = null; R.editing = false; R.pin = null;
+      R.doc = doc; R.sel = null; R.editing = false; R.pin = null; R.view = 'read'; store.set('rview', 'read');
       store.set('rdoc', String(doc.id));
       indexDoc();
       $('#r-pop').hidden = true;
@@ -958,6 +1028,181 @@
     return null;
   }
 
+  // ------------------------------------------------------------------ 论文库
+  function libMatch(d, f, skip) {
+    var L = d.lib || {};
+    if (skip !== 'status' && f.status !== 'all' && L.status !== f.status) return false;
+    if (skip !== 'grade' && f.grade !== 'all' && (L.grade || 'none') !== f.grade) return false;
+    if (skip !== 'tag' && f.tag && (L.tags || []).indexOf(f.tag) < 0) return false;
+    if (f.q) {
+      var hay = [d.title, (d.authors || []).join(' '), d.arxiv || '', (L.tags || []).join(' '), L.notes || ''].join(' ').toLowerCase();
+      var words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
+      for (var i = 0; i < words.length; i++) if (hay.indexOf(words[i].replace(/^#/, '')) < 0) return false;
+    }
+    return true;
+  }
+  var GRADE_ORDER = { deep: 0, skim: 1, none: 2, archive: 3 };
+  function libSort(list) {
+    var by = R.lf.sort, t = function (d) { return (d.lib && d.lib.opened_at) || d.created_at || ''; };
+    var prog = function (d) { return d.translatable ? d.translated / d.translatable : 0; };
+    return list.slice().sort(function (a, b) {
+      if (by === 'added') return (b.created_at || '').localeCompare(a.created_at || '') || b.id - a.id;
+      if (by === 'title') return a.title.localeCompare(b.title, 'zh');
+      if (by === 'progress') return prog(b) - prog(a) || t(b).localeCompare(t(a));
+      if (by === 'grade') return GRADE_ORDER[(a.lib && a.lib.grade) || 'none'] - GRADE_ORDER[(b.lib && b.lib.grade) || 'none'] || t(b).localeCompare(t(a));
+      return t(b).localeCompare(t(a)) || b.id - a.id;
+    });
+  }
+  function count(skip, fn) {
+    var f = R.lf;
+    return R.docs.filter(function (d) { return libMatch(d, f, skip) && fn(d.lib || {}); }).length;
+  }
+
+  function renderLib() {
+    var f = R.lf;
+    if ($('#lib-q').value !== f.q) $('#lib-q').value = f.q;
+    $('#lib-sort').value = f.sort;
+    $('#lib-status').innerHTML = [['all', '全部']].concat(STATUSES).map(function (st) {
+      var n = count('status', function (L) { return st[0] === 'all' || L.status === st[0]; });
+      return '<button type="button" data-lf-status="' + st[0] + '" aria-pressed="' + (f.status === st[0]) + '">' + st[1] + '<span class="n">' + n + '</span></button>';
+    }).join('');
+    $('#lib-grades').innerHTML = [['all', '全部分级']].concat(GRADES, [['none', '未分级']]).map(function (g) {
+      var n = count('grade', function (L) { return g[0] === 'all' || (L.grade || 'none') === g[0]; });
+      if (!n && g[0] !== 'all' && f.grade !== g[0]) return '';
+      return '<button type="button" class="lib-chip g-' + g[0] + '" data-lf-grade="' + g[0] + '" aria-pressed="' + (f.grade === g[0]) + '">' +
+        (g[0] === 'all' ? '' : '<span class="g-dot"></span>') + g[1] + '<span class="n">' + n + '</span></button>';
+    }).join('');
+    var tags = {};
+    R.docs.forEach(function (d) { ((d.lib && d.lib.tags) || []).forEach(function (t) { tags[t] = (tags[t] || 0) + 1; }); });
+    var tagList = Object.keys(tags).sort(function (a, b) { return tags[b] - tags[a] || a.localeCompare(b, 'zh'); });
+    if (f.tag && !tags[f.tag]) f.tag = null;
+    $('#lib-tags').innerHTML = tagList.length ? '<span class="lbl">标签</span>' + tagList.map(function (t) {
+      return '<button type="button" class="lib-chip" data-lf-tag="' + esc(t) + '" aria-pressed="' + (f.tag === t) + '">#' + esc(t) + '<span class="n">' + tags[t] + '</span></button>';
+    }).join('') : '';
+
+    var list = libSort(R.docs.filter(function (d) { return libMatch(d, f); }));
+    if (!list.length) {
+      $('#lib-list').innerHTML = '<div class="lib-none">没有符合条件的论文。<button type="button" class="link-btn" data-lf-clear>清除筛选</button></div>';
+      return;
+    }
+    var h = [], lastG = null;
+    list.forEach(function (d) {
+      var g = (d.lib && d.lib.grade) || 'none';
+      if (f.sort === 'grade' && g !== lastG) {
+        h.push('<div class="lib-group g-' + g + '"><span class="g-dot"></span>' + (GRADE_NAME[g] || '未分级') + '</div>');
+        lastG = g;
+      }
+      h.push(libRowHtml(d));
+    });
+    $('#lib-list').innerHTML = h.join('');
+    var ed = R.editLib && $('#lib-list [data-lib-editform="' + R.editLib + '"] input');
+    if (ed && !ed.dataset.focused) { ed.dataset.focused = '1'; ed.focus(); }
+  }
+
+  function libRowHtml(d) {
+    var L = d.lib || { status: 'reading', tags: [] };
+    var au = (d.authors || []).slice(0, 4).join(', ') + (d.n_authors > 4 ? ' 等 ' + d.n_authors + ' 位作者' : '');
+    var pct = d.translatable ? Math.round(d.translated * 100 / d.translatable) : 0;
+    var sub = [];
+    sub.push('<span class="pill">' + (d.arxiv ? 'arXiv:' + esc(d.arxiv) : '本地 PDF') + '</span>');
+    if (au) sub.push('<span class="au" title="' + esc((d.authors || []).join(', ')) + '">' + esc(au) + '</span>');
+    if (d.published) sub.push('<span>' + esc(d.published) + '</span>');
+    if (d.pages) sub.push('<span>' + d.pages + ' 页</span>');
+    sub.push('<span class="lib-prog" title="已译 ' + d.translated + ' / ' + d.translatable + ' 句"><i><b style="width:' + pct + '%"></b></i>' +
+      (pct >= 100 ? '已译完' : pct ? '已译 ' + pct + '%' : '未翻译') + '</span>');
+    var editing = R.editLib === d.id;
+    return '<article class="lib-row g-' + (L.grade || 'none') + ' st-' + L.status + (R.doc && R.doc.id === d.id ? ' is-current' : '') + '" data-lib-id="' + d.id + '">' +
+      '<div class="lib-main">' +
+        '<button type="button" class="lib-title" data-lib-open="' + d.id + '" title="打开对照阅读">' + esc(d.title) + '</button>' +
+        '<div class="lib-sub">' + sub.join('') + '</div>' +
+        (L.tags && L.tags.length ? '<div class="lib-tags">' + L.tags.map(function (t) {
+          return '<button type="button" class="lib-tag" data-lf-tag="' + esc(t) + '" title="只看这个标签">#' + esc(t) + '</button>';
+        }).join('') + '</div>' : '') +
+        (L.notes && !editing ? '<p class="lib-notes">' + esc(L.notes) + '</p>' : '') +
+      '</div>' +
+      '<div class="lib-side">' +
+        '<div class="r-libctl">' + gradePick(d.id, L.grade) + statusPick(d.id, L.status) + '</div>' +
+        '<div class="lib-act">' +
+          '<button type="button" data-lib-edit="' + d.id + '">' + (L.tags.length || L.notes ? '编辑标签和笔记' : '加标签 / 笔记') + '</button>' +
+          '<button type="button" class="danger" data-lib-del="' + d.id + '">删除</button>' +
+        '</div>' +
+      '</div>' +
+      (editing ? '<form class="lib-edit" data-lib-editform="' + d.id + '">' +
+        '<label for="le-t-' + d.id + '">标签（用逗号分开，例如：对比学习, 写作范本）</label>' +
+        '<input class="input" id="le-t-' + d.id + '" name="tags" value="' + esc(L.tags.join(', ')) + '" autocomplete="off">' +
+        '<label for="le-n-' + d.id + '">笔记</label>' +
+        '<textarea id="le-n-' + d.id + '" name="notes" placeholder="这篇讲了什么、哪里值得学、和我的论文有什么关系…">' + esc(L.notes || '') + '</textarea>' +
+        '<div class="lib-edit-act"><button type="button" class="btn btn-small" data-lib-cancel>取消</button><button type="submit" class="btn btn-small btn-primary">保存</button></div>' +
+      '</form>' : '') +
+    '</article>';
+  }
+
+  function setLib(id, patch) {
+    return api('docs/' + id + '/lib', { method: 'POST', body: patch }).then(function (l) {
+      var d = docInList(id); if (d) d.lib = l;
+      if (R.doc && R.doc.id === id) R.doc.lib = l;
+      if (R.view === 'lib') renderLib(); else if (R.doc) renderHead();
+      return l;
+    }).catch(function (e) { toast(e.message, { err: true }); });
+  }
+
+  function openFromLib(id) {
+    if (R.doc && R.doc.id === id) { setView('read'); markOpened(R.doc); return; }
+    R.view = 'read'; store.set('rview', 'read');
+    toast('正在打开…');
+    loadDoc(id).then(function () { window.scrollTo(0, 0); }).catch(function (e) { toast(e.message, { err: true }); });
+  }
+
+  function bindLib() {
+    $('#r-libbtn').addEventListener('click', function () { setView(R.view === 'lib' ? 'read' : 'lib'); });
+    $('#r-back').addEventListener('click', function () { setView('read'); });
+    var q = $('#lib-q'), qt = null;
+    q.addEventListener('input', function () {
+      clearTimeout(qt);
+      qt = setTimeout(function () { R.lf.q = q.value.trim(); renderLib(); }, 120);
+    });
+    q.addEventListener('keydown', function (e) { if (e.key === 'Escape' && q.value) { e.stopPropagation(); q.value = ''; R.lf.q = ''; renderLib(); } });
+    $('#lib-sort').addEventListener('change', function (e) { R.lf.sort = e.target.value; store.set('lsort', R.lf.sort); renderLib(); });
+
+    var view = $('#view-read');
+    view.addEventListener('click', function (e) {
+      var b;
+      if ((b = e.target.closest('[data-lf-status]'))) { R.lf.status = b.dataset.lfStatus; renderLib(); }
+      else if ((b = e.target.closest('[data-lf-grade]'))) { R.lf.grade = b.dataset.lfGrade; renderLib(); }
+      else if ((b = e.target.closest('[data-lf-tag]'))) { R.lf.tag = R.lf.tag === b.dataset.lfTag ? null : b.dataset.lfTag; renderLib(); }
+      else if ((b = e.target.closest('[data-lib-tagjump]'))) {
+        R.lf = { q: '', status: 'all', grade: 'all', tag: b.dataset.libTagjump, sort: R.lf.sort }; setView('lib');
+      }
+      else if (e.target.closest('[data-lf-clear]')) { R.lf = { q: '', status: 'all', grade: 'all', tag: null, sort: R.lf.sort }; renderLib(); }
+      else if ((b = e.target.closest('[data-lib-grade]'))) {
+        var id = +b.dataset.id, d = docInList(id) || R.doc, cur = d && d.lib ? d.lib.grade : null;
+        setLib(id, { grade: cur === b.dataset.libGrade ? null : b.dataset.libGrade });
+      }
+      else if ((b = e.target.closest('[data-lib-open]'))) openFromLib(+b.dataset.libOpen);
+      else if ((b = e.target.closest('[data-lib-edit]'))) { R.editLib = R.editLib === +b.dataset.libEdit ? null : +b.dataset.libEdit; renderLib(); }
+      else if (e.target.closest('[data-lib-cancel]')) { R.editLib = null; renderLib(); }
+      else if ((b = e.target.closest('[data-lib-del]'))) { var dd = docInList(+b.dataset.libDel); if (dd) deleteDoc(dd.id, dd.title); }
+    });
+    view.addEventListener('change', function (e) {
+      var s = e.target.closest('[data-lib-status]');
+      if (s) setLib(+s.dataset.id, { status: s.value });
+    });
+    view.addEventListener('submit', function (e) {
+      var f = e.target.closest('[data-lib-editform]');
+      if (!f) return;
+      e.preventDefault();
+      setLib(+f.dataset.libEditform, { tags: f.tags.value, notes: f.notes.value }).then(function (l) {
+        if (l) { R.editLib = null; renderLib(); toast('已保存。'); }
+      });
+    });
+    view.addEventListener('keydown', function (e) {
+      var f = e.target.closest && e.target.closest('[data-lib-editform]');
+      if (!f) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); R.editLib = null; renderLib(); }
+      else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); f.requestSubmit(); }
+    });
+  }
+
   // ------------------------------------------------------------------ 打开论文
   function fetchPaper(raw, btn) {
     raw = (raw || '').trim();
@@ -969,7 +1214,7 @@
       if (d.doc) { d.doc.existing = true; return d.doc; }
       return buildPdfDoc(d.key, d.meta);
     }).then(function (doc) {
-      R.doc = doc; R.sel = null; R.editing = false; R.pin = null;
+      R.doc = doc; R.sel = null; R.editing = false; R.pin = null; R.view = 'read'; store.set('rview', 'read');
       store.set('rdoc', String(doc.id));
       indexDoc();
       $('#r-pop').hidden = true;
@@ -978,7 +1223,7 @@
         if (location.hash !== '#read') location.hash = '#read';
         render();
         var n = R.order.length;
-        if (doc.existing) toast('这篇之前打开过，直接接着读。');
+        if (doc.existing) { toast('这篇之前打开过，直接接着读。'); markOpened(doc); }
         else if (R.cfg && R.cfg.ready) toast('原文已就位（' + n + ' 句）。点右上角“翻译全文”开始翻译。');
         else toast('原文已就位（' + n + ' 句）。配置好翻译接口后就能翻译。', { action: { label: '去设置', fn: function () { location.hash = '#settings'; } } });
       });
@@ -1034,7 +1279,7 @@
       : (m.id ? api('arxiv/pdf', { method: 'POST', body: { id: m.id, refetch: true }, quiet: true }).then(function (d) { return buildPdfDoc(d.key, d.meta, old); })
         : Promise.reject(new Error('这篇没有 arXiv 编号，没法重新获取')));
     run.then(function (doc) {
-      R.doc = doc; R.sel = null; R.editing = false; R.pin = null;
+      R.doc = doc; R.sel = null; R.editing = false; R.pin = null; R.view = 'read'; store.set('rview', 'read');
       store.set('rdoc', String(doc.id));
       indexDoc();
       return refreshList().then(function () {
@@ -1045,11 +1290,15 @@
     }).catch(function (e) { toast(e.message, { err: true }); });
   }
 
-  function deleteDoc() {
-    if (!R.doc || !window.confirm('从阅读列表删除《' + R.doc.title + '》？译文会一起删掉。')) return;
-    api('docs/' + R.doc.id, { method: 'DELETE' }).then(function () {
-      R.doc = null; R.sel = null;
+  function deleteDoc(id, title) {
+    if (id == null) { if (!R.doc) return; id = R.doc.id; title = R.doc.title; }
+    if (!window.confirm('从论文库删除《' + title + '》？译文、分级和笔记会一起删掉。')) return;
+    var cur = R.doc && R.doc.id === id;
+    api('docs/' + id, { method: 'DELETE' }).then(function () {
+      if (cur) { R.doc = null; R.sel = null; }
       return refreshList().then(function () {
+        if (R.view === 'lib' && R.docs.length) { render(); return; }
+        if (!cur) { render(); return; }
         if (R.docs.length) return loadDoc(R.docs[0].id);
         indexDoc(); render();
       });
@@ -1319,6 +1568,7 @@
     });
 
     $('#r-translate').addEventListener('click', translateAll);
+    bindLib();
     $('#r-select').addEventListener('change', function (e) { loadDoc(+e.target.value).catch(function (er) { toast(er.message, { err: true }); }); });
 
     var pop = $('#r-pop'), ob = $('#r-open');
@@ -1391,7 +1641,7 @@
       return refreshList().then(function () {
         var want = +store.get('rdoc');
         var id = R.docs.some(function (d) { return d.id === want; }) ? want : (R.docs[0] && R.docs[0].id);
-        if (id) return loadDoc(id);
+        if (id) return loadDoc(id, R.view === 'lib');
         render();
       });
     }).catch(function (e) { toast(e.message, { err: true }); });
