@@ -123,12 +123,206 @@ def fetch_meta(aid):
     title = clean(e.findtext("a:title", "", ns))
     if not title or title.lower() == "error":
         return None
+    ax = {"x": "http://arxiv.org/schemas/atom"}
     return {
         "title": title,
         "abstract": clean(e.findtext("a:summary", "", ns)),
         "authors": [clean(a.findtext("a:name", "", ns)) for a in e.findall("a:author", ns)],
         "published": (e.findtext("a:published", "", ns) or "")[:10],
+        "journal_ref": clean(e.findtext("x:journal_ref", "", ax)),
+        "comment": clean(e.findtext("x:comment", "", ax)),
     }
+
+
+# --------------------------------------------------------------------------- 会议 / 期刊（论文库用）
+# 依次看：arXiv 的 journal_ref → arXiv 作者备注里的 “Accepted at …” → DBLP → Semantic Scholar。都没有就算预印本。
+
+# 常见会议 / 期刊的简称；type：conf 会议，journal 期刊
+VENUES = [
+    ("NeurIPS", "conf", r"NeurIPS|NIPS|Neural Information Processing Systems"),
+    ("ICML", "conf", r"ICML|International Conference on Machine Learning"),
+    ("ICLR", "conf", r"ICLR|International Conference on Learning Representations"),
+    ("AAAI", "conf", r"AAAI"),
+    ("IJCAI", "conf", r"IJCAI"),
+    ("ACL", "conf", r"ACL|Annual Meeting of the Association for Computational Linguistics"),
+    ("EMNLP", "conf", r"EMNLP|Empirical Methods in Natural Language Processing"),
+    ("NAACL", "conf", r"NAACL|North American Chapter of the Association for Computational Linguistics"),
+    ("EACL", "conf", r"EACL"), ("COLING", "conf", r"COLING"), ("COLM", "conf", r"COLM"),
+    ("CVPR", "conf", r"CVPR|Computer Vision and Pattern Recognition"),
+    ("ICCV", "conf", r"ICCV|International Conference on Computer Vision"),
+    ("ECCV", "conf", r"ECCV|European Conference on Computer Vision"),
+    ("KDD", "conf", r"KDD|Knowledge Discovery and Data Mining"),
+    ("WWW", "conf", r"WWW|The Web Conference"), ("SIGIR", "conf", r"SIGIR"), ("CIKM", "conf", r"CIKM"),
+    ("WSDM", "conf", r"WSDM"), ("ICDE", "conf", r"ICDE"), ("VLDB", "conf", r"VLDB|PVLDB"),
+    ("SIGMOD", "conf", r"SIGMOD"), ("CHI", "conf", r"CHI"), ("UIST", "conf", r"UIST"), ("CSCW", "conf", r"CSCW"),
+    ("MM", "conf", r"ACM MM|ACM Multimedia"), ("ICRA", "conf", r"ICRA"), ("IROS", "conf", r"IROS"),
+    ("CoRL", "conf", r"CoRL"), ("RSS", "conf", r"Robotics: Science and Systems"), ("AISTATS", "conf", r"AISTATS"),
+    ("UAI", "conf", r"UAI"), ("COLT", "conf", r"COLT"), ("INTERSPEECH", "conf", r"INTERSPEECH"),
+    ("ICASSP", "conf", r"ICASSP"), ("MICCAI", "conf", r"MICCAI"), ("ICSE", "conf", r"ICSE"),
+    ("TACL", "journal", r"TACL|Transactions of the Association for Computational Linguistics"),
+    ("JMLR", "journal", r"JMLR|Journal of Machine Learning Research"),
+    ("TMLR", "journal", r"TMLR|Transactions on Machine Learning Research"),
+    ("TPAMI", "journal", r"TPAMI|Pattern Analysis and Machine Intelligence"),
+    ("IJCV", "journal", r"IJCV|International Journal of Computer Vision"),
+    ("TIP", "journal", r"IEEE Trans(?:actions|\.)? on Image Processing"),
+    ("TKDE", "journal", r"TKDE|Knowledge and Data Engineering"),
+    ("TNNLS", "journal", r"TNNLS|Neural Networks and Learning Systems"),
+    ("Nature", "journal", r"Nature(?! Communications| Machine| Methods)"),
+    ("Nature Communications", "journal", r"Nature Communications|Nat\. Commun"),
+    ("Nature Machine Intelligence", "journal", r"Nature Machine Intelligence"),
+    ("Science", "journal", r"Science(?! China|s)"),
+    ("PNAS", "journal", r"PNAS|Proceedings of the National Academy of Sciences"),
+]
+_VENUE_RE = [(n, t, re.compile(r"(?<![A-Za-z])(?:%s)(?![a-z])" % pat)) for n, t, pat in VENUES]
+_YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)|'(\d{2})(?!\d)")
+_ACCEPT = re.compile(r"(?:accepted|to appear|published|presented|appear(?:s|ed)?|camera[- ]ready|oral|spotlight)"
+                     r"[^.;]{0,24}?\b(?:at|to|by|in|for)\s+(?:the\s+)?([^.;()\[\]]{3,90})", re.I)
+
+
+def _year_of(text, fallback=None):
+    m = _YEAR.search(text or "")
+    if not m:
+        return fallback
+    return ("20" + m.group(1)) if m.group(1) else m.group(0)
+
+
+def short_venue(text, year=None):
+    """把一段会议 / 期刊名字压成 {name, type, full}，认不出的保留原文（截短）。"""
+    text = re.sub(r"\s+", " ", text or "").strip(" ,.;:")
+    if not text or re.fullmatch(r"(?i)(arxiv(\.org)?|corr|preprint|arxiv preprint.*|corr abs/.*)", text):
+        return None
+    y = _year_of(text, year)
+    for name, typ, rx in _VENUE_RE:
+        if rx.search(text):
+            ws = re.search(r"(?i)\bworkshops?\b|\bfindings\b", text)
+            if ws and re.search(r"(?i)findings", text):
+                name = "Findings of " + name
+            elif ws:
+                name = name + " Workshop"
+            return {"name": name + (" " + y if y else ""), "type": typ, "full": text[:200]}
+    typ = "journal" if re.search(r"(?i)journal|transactions|letters|review|magazine", text) else \
+        "conf" if re.search(r"(?i)conference|proceedings|symposium|workshop|meeting", text) else "other"
+    name = re.sub(r"(?i)^(proceedings of (the )?|in )", "", text)
+    name = re.sub(r",?\s*(vol(ume)?\.?|pp\.?|pages)\s.*$", "", name, flags=re.I).strip(" ,.")
+    name = re.sub(r"[\s,]*\d[\d\s,.\-–:()]*$", "", name).strip(" ,") or name
+    if len(name) > 60:
+        name = name[:58].rstrip() + "…"
+    if y and y not in name:
+        name += " " + y
+    return {"name": name, "type": typ, "full": text[:200]}
+
+
+def venue_from_arxiv(meta):
+    year = (meta.get("published") or "")[:4] or None
+    jr = meta.get("journal_ref") or ""
+    if jr:
+        v = short_venue(jr, None)
+        if v:
+            v["src"] = "arxiv"
+            return v
+    com = meta.get("comment") or ""
+    m = _ACCEPT.search(com)
+    if m:
+        v = short_venue(m.group(1), _year_of(com, None))
+        if v and v["type"] != "other":
+            v["src"] = "arxiv"
+            return v
+    for name, typ, rx in _VENUE_RE:      # 备注里直接写 “NeurIPS 2023” 之类
+        hit = rx.search(com)
+        if hit and re.search(r"(?i)accept|appear|publish|camera|oral|spotlight|proceedings|main conference", com):
+            y = _year_of(com[hit.start():hit.start() + 40], None) or _year_of(com, None)
+            return {"name": name + (" " + y if y else ""), "type": typ, "full": com[:200], "src": "arxiv"}
+    return None
+
+
+def _norm_title(t):
+    return re.sub(r"[^a-z0-9]+", "", (t or "").lower())
+
+
+def venue_from_dblp(title):
+    if not title:
+        return None
+    q = urllib.parse.quote(re.sub(r"[^\w\s-]", " ", title)[:200])
+    _, code, text = http("https://dblp.org/search/publ/api?format=json&h=10&q=" + q, timeout=15)
+    if code != 200:
+        return None
+    try:
+        hits = (json.loads(text).get("result", {}).get("hits", {}) or {}).get("hit") or []
+    except ValueError:
+        return None
+    want = _norm_title(title)
+    for h in hits:
+        info = h.get("info") or {}
+        if _norm_title(info.get("title")) != want or info.get("venue") in (None, "CoRR"):
+            continue
+        if "Informal" in (info.get("type") or ""):
+            continue
+        venue = info.get("venue")
+        venue = venue[0] if isinstance(venue, list) else venue
+        v = short_venue(venue, info.get("year"))
+        if v:
+            if v["type"] == "other":
+                v["type"] = "journal" if "Journal" in (info.get("type") or "") else "conf"
+            v["src"] = "dblp"
+            return v
+    return None
+
+
+def venue_from_s2(aid, title):
+    fields = "?fields=title,venue,year,journal,publicationVenue"
+    if aid:
+        url = "https://api.semanticscholar.org/graph/v1/paper/arXiv:" + urllib.parse.quote(re.sub(r"v\d+$", "", aid)) + fields
+    elif title:
+        url = "https://api.semanticscholar.org/graph/v1/paper/search/match?query=" + urllib.parse.quote(title[:300]) + "&" + fields[1:]
+    else:
+        return None
+    _, code, text = http(url, timeout=15)
+    if code != 200:
+        return None
+    try:
+        d = json.loads(text)
+    except ValueError:
+        return None
+    if isinstance(d.get("data"), list):
+        d = d["data"][0] if d["data"] else {}
+    pv = d.get("publicationVenue") or {}
+    name = pv.get("name") or d.get("venue") or (d.get("journal") or {}).get("name") or ""
+    v = short_venue(name, str(d["year"]) if d.get("year") else None)
+    if not v:
+        return None
+    if v["type"] == "other" and pv.get("type") in ("conference", "journal"):
+        v["type"] = "conf" if pv["type"] == "conference" else "journal"
+    v["src"] = "s2"
+    return v
+
+
+def lookup_venue(aid=None, title=None):
+    """返回 {name, type, full, src} 或 None（确实查不到 = 预印本）。网络全失败时抛 FetchError。"""
+    errors, tried = [], 0
+    meta = None
+    if aid:
+        try:
+            meta = fetch_meta(aid)
+            tried += 1 if meta else 0
+        except FetchError as e:
+            errors.append(str(e))
+        if meta:
+            title = title or meta.get("title")
+            v = venue_from_arxiv(meta)
+            if v:
+                return v
+    steps = ([lambda: venue_from_dblp(title)] if title else []) + ([lambda: venue_from_s2(aid, title)] if aid or title else [])
+    for fn in steps:
+        try:
+            v = fn()
+            tried += 1
+            if v:
+                return v
+        except FetchError as e:
+            errors.append(str(e))
+    if not tried and errors:
+        raise FetchError(errors[0])
+    return None
 
 
 # --------------------------------------------------------------------------- LaTeXML HTML 解析
