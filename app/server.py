@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reading  # noqa: E402  论文阅读模式：arXiv 抓取与翻译
 import chatgpt_auth  # noqa: E402  用 ChatGPT 账号登录，翻译用订阅额度
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 if getattr(sys, "frozen", False):
     # 打包成可执行文件（PyInstaller）时：页面资源在解包目录，数据放在可执行文件旁边
@@ -114,10 +114,16 @@ def init_db():
     for table, col, decl in (("documents", "kind", "TEXT NOT NULL DEFAULT 'draft'"), ("documents", "meta", "TEXT"),
                              ("paragraphs", "heading_trans", "TEXT"), ("paragraphs", "extra", "TEXT"),
                              ("units", "trans_text", "TEXT"), ("units", "trans_by", "TEXT"),
-                             ("units", "anchor", "TEXT")):   # PDF 模式：这句在页面上的位置
+                             ("units", "anchor", "TEXT"),    # PDF 模式：这句在页面上的位置
+                             # v0.6：论文库。分级（精读/泛读/存档）、阅读状态、标签、笔记、最近打开时间
+                             ("documents", "grade", "TEXT"), ("documents", "status", "TEXT"),
+                             ("documents", "tags", "TEXT"), ("documents", "notes", "TEXT"),
+                             ("documents", "opened_at", "TEXT"),
+                             # 会议 / 期刊：JSON {name, type, full, src}；NULL = 还没查过，{} = 查过但没有（预印本）
+                             ("documents", "venue", "TEXT")):
         if col not in {r[1] for r in con.execute("PRAGMA table_info(%s)" % table)}:
             con.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, decl))
-    con.execute("PRAGMA user_version = 3")
+    con.execute("PRAGMA user_version = 4")
     con.commit()
     con.close()
 
@@ -313,7 +319,108 @@ def doc_payload(con, doc_id):
         "created_at": d["created_at"], "updated_at": d["updated_at"],
         "paragraphs": [para_payload(con, p) for p in paras],
         "stats": doc_stats(con, doc_id),
+        "lib": lib_payload(d) if (d["kind"] or "draft") == "reading" else None,
     }
+
+
+# --------------------------------------------------------------------------- 论文库（分级、状态、标签、笔记）
+
+GRADES = ("deep", "skim", "archive")        # 精读 / 泛读 / 存档；None = 还没分级
+STATUSES = ("todo", "reading", "done")      # 待读 / 在读 / 已读
+
+
+def lib_payload(r):
+    try:
+        tags = json.loads(r["tags"]) if r["tags"] else []
+    except ValueError:
+        tags = []
+    try:
+        venue = json.loads(r["venue"]) if r["venue"] else None
+    except ValueError:
+        venue = None
+    return {"grade": r["grade"] if r["grade"] in GRADES else None, "venue": venue,
+            "status": r["status"] if r["status"] in STATUSES else "reading",
+            "tags": tags, "notes": r["notes"] or "", "opened_at": r["opened_at"]}
+
+
+def clean_tags(raw):
+    if isinstance(raw, str):
+        raw = re.split(r"[,，;；\n]+", raw)
+    out = []
+    for t in raw or []:
+        t = re.sub(r"\s+", " ", str(t)).strip().lstrip("#")[:40]
+        if t and t.lower() not in {x.lower() for x in out}:
+            out.append(t)
+    return out[:20]
+
+
+def update_lib(con, doc_id, body):
+    d = get_doc_row(con, doc_id)
+    if (d["kind"] or "draft") != "reading":
+        raise ApiError(400, "只有阅读列表里的论文能分级")
+    sets = {}
+    if "grade" in body:
+        g = body.get("grade") or None
+        if g is not None and g not in GRADES:
+            raise ApiError(400, "分级只能是 精读、泛读、存档 或不分级")
+        sets["grade"] = g
+    if "status" in body:
+        st = body.get("status")
+        if st not in STATUSES:
+            raise ApiError(400, "状态只能是 待读、在读、已读")
+        sets["status"] = st
+    if "tags" in body:
+        sets["tags"] = json.dumps(clean_tags(body.get("tags")), ensure_ascii=False)
+    if "notes" in body:
+        sets["notes"] = str(body.get("notes") or "")[:5000]
+    if "venue" in body:   # 手动填写；空字符串 = 预印本 / 没有发表
+        name = re.sub(r"\s+", " ", str(body.get("venue") or "")).strip()[:80]
+        typ = body.get("venue_type") if body.get("venue_type") in ("conf", "journal", "other") else None
+        if name and not typ:
+            auto = reading.short_venue(name) or {}
+            typ = auto.get("type") if auto.get("name") == name else None
+        sets["venue"] = json.dumps({"name": name, "type": typ or "other", "full": name, "src": "manual"} if name
+                                   else {"src": "manual"}, ensure_ascii=False)
+    if body.get("venue_reset"):
+        sets["venue"] = None
+    if body.get("opened"):
+        sets["opened_at"] = now()
+    if sets:
+        con.execute("UPDATE documents SET %s WHERE id=?" % ", ".join(k + "=?" for k in sets),
+                    list(sets.values()) + [doc_id])
+    return lib_payload(get_doc_row(con, doc_id))
+
+
+def lookup_doc_venue(doc_id):
+    """联网查会议 / 期刊（arXiv → DBLP → Semantic Scholar），查到存起来，查不到记成预印本。"""
+    _locked(get_translate_config)  # 载入代理设置
+
+    def load(con):
+        d = get_doc_row(con, doc_id)
+        if (d["kind"] or "draft") != "reading":
+            raise ApiError(400, "只有阅读列表里的论文能查会议 / 期刊")
+        return d["title"], (json.loads(d["meta"]) if d["meta"] else {}).get("id")
+    title, aid = _locked(load)
+    try:
+        v = reading.lookup_venue(aid, title)
+    except reading.FetchError as e:
+        raise ApiError(502, str(e))
+
+    def save(con):
+        cur = get_doc_row(con, doc_id)
+        old = json.loads(cur["venue"]) if cur["venue"] else None
+        if old and old.get("src") == "manual":   # 查的时候用户手动填了，以手填为准
+            return lib_payload(cur)
+        con.execute("UPDATE documents SET venue=? WHERE id=?", (json.dumps(v or {}, ensure_ascii=False), doc_id))
+        return lib_payload(get_doc_row(con, doc_id))
+    return _locked(save)
+
+
+def carry_library(con, old_id, new_id):
+    """重新识别原文会换一个新的文档 id，分级、状态、标签、笔记、会议期刊跟着搬过去。"""
+    con.execute("""UPDATE documents SET (grade, status, tags, notes, opened_at, created_at, venue) =
+                   (SELECT grade, status, tags, notes, opened_at, created_at, venue FROM documents WHERE id=?) WHERE id=?""",
+                (old_id, new_id))
 
 
 def list_docs(con, kind="draft"):
@@ -323,7 +430,24 @@ def list_docs(con, kind="draft"):
                (SELECT COALESCE(SUM(u.cur_text <> u.ai_text),0) FROM units u WHERE u.doc_id=d.id) AS edited,
                (SELECT COUNT(u.trans_text) FROM units u WHERE u.doc_id=d.id) AS translated
         FROM documents d WHERE COALESCE(d.kind, 'draft')=? ORDER BY d.updated_at DESC, d.id DESC""", (kind,)).fetchall()
-    return [dict(r) for r in rows]
+    if kind != "reading":
+        return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        x = dict(r)
+        full = con.execute("SELECT * FROM documents WHERE id=?", (r["id"],)).fetchone()
+        m = json.loads(full["meta"]) if full["meta"] else {}
+        x["translatable"] = con.execute(
+            "SELECT COUNT(*) FROM units u JOIN paragraphs p ON p.id=u.para_id WHERE u.doc_id=? AND p.kind<>'verbatim'",
+            (r["id"],)).fetchone()[0]
+        x["translated"] = con.execute(
+            "SELECT COUNT(*) FROM units u JOIN paragraphs p ON p.id=u.para_id WHERE u.doc_id=? AND p.kind<>'verbatim' "
+            "AND u.trans_text IS NOT NULL", (r["id"],)).fetchone()[0]
+        x.update({"arxiv": m.get("id"), "authors": (m.get("authors") or [])[:12], "n_authors": len(m.get("authors") or []),
+                  "published": m.get("published"), "pages": m.get("pages"), "abstract": (m.get("abstract") or "")[:600],
+                  "lib": lib_payload(full)})
+        out.append(x)
+    return out
 
 
 def create_doc(con, title, text, source_name=None):
@@ -674,6 +798,7 @@ def import_arxiv(body):
             old = con.execute("SELECT id, title FROM documents WHERE id=? AND kind='reading'", (replace,)).fetchone()
             if old:
                 carry_translations(con, old["id"], new_id)
+                carry_library(con, old["id"], new_id)
                 con.execute("DELETE FROM documents WHERE id=?", (old["id"],))
         return doc_payload(con, new_id)
 
@@ -709,6 +834,7 @@ def import_arxiv_pdf(body):
             f.write(data)
     meta = reading.fetch_meta(aid) or {}
     meta.update({"id": aid, "url": "https://arxiv.org/abs/" + aid, "source_name": "arXiv:" + aid})
+    meta["venue"] = reading.venue_from_arxiv(meta)
     return {"key": key, "meta": meta}
 
 
@@ -723,12 +849,14 @@ def create_pdf_doc(con, body):
     title = (m.get("title") or next((p["text"] for p in paras if p.get("kind") == "heading"), "") or "未命名论文")[:200]
     meta = {"mode": "pdf", "pdf": key, "id": m.get("id"), "url": m.get("url"), "authors": m.get("authors") or [],
             "published": m.get("published"), "pages": body.get("pages"), "html_url": None, "sizes": body.get("sizes"),
-            "note": body.get("note")}
+            "note": body.get("note"), "abstract": (m.get("abstract") or "")[:3000] or None}
     t = now()
     doc_id = con.execute(
-        "INSERT INTO documents(title, source_name, source_text, created_at, updated_at, kind, meta) VALUES (?,?,?,?,?,?,?)",
+        "INSERT INTO documents(title, source_name, source_text, created_at, updated_at, kind, meta, status, opened_at, venue) "
+        "VALUES (?,?,?,?,?,?,?,'reading',?,?)",
         (title, (m.get("source_name") or ("arXiv:" + m["id"] if m.get("id") else "PDF:" + key))[:200], None, t, t,
-         "reading", json.dumps(meta, ensure_ascii=False))).lastrowid
+         "reading", json.dumps(meta, ensure_ascii=False), t,
+         json.dumps(m["venue"], ensure_ascii=False) if isinstance(m.get("venue"), dict) and m["venue"].get("name") else None)).lastrowid
     uidx = 0
     for pi, p in enumerate(paras):
         kind = p.get("kind")
@@ -758,6 +886,7 @@ def create_pdf_doc(con, body):
         old = con.execute("SELECT id FROM documents WHERE id=? AND kind='reading'", (replace,)).fetchone()
         if old and old[0] != doc_id:
             carry_translations(con, old[0], doc_id)
+            carry_library(con, old[0], doc_id)
             con.execute("DELETE FROM documents WHERE id=?", (old[0],))
     return doc_payload(con, doc_id)
 
@@ -1043,6 +1172,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.upload_pdf()
         if parts == ["translate", "test"]:
             return translate_test(self.read_body())
+        if len(parts) == 3 and parts[0] == "docs" and parts[2] == "venue":
+            try:
+                doc_id = int(parts[1])
+            except ValueError:
+                raise ApiError(404, "找不到这篇论文")
+            return lookup_doc_venue(doc_id)
         if len(parts) == 3 and parts[0] == "docs" and parts[2] == "translate":
             try:
                 doc_id = int(parts[1])
@@ -1092,6 +1227,8 @@ class Handler(BaseHTTPRequestHandler):
                 get_doc_row(con, doc_id)
                 con.execute("UPDATE documents SET title=?, updated_at=? WHERE id=?", (title[:200], now(), doc_id))
                 return {"ok": True, "title": title[:200]}
+            elif sub == ["lib"] and method == "POST":
+                return update_lib(con, doc_id, self.read_body())
             elif sub == ["trans"] and method == "POST":
                 return edit_translation(con, doc_id, self.read_body())
             elif sub == ["trans-clear"] and method == "POST":
