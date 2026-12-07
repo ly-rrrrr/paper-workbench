@@ -8,10 +8,32 @@
     'appx', 'st', 'jr', 'inc', 'ltd', 'cor', 'prop', 'sect', 'eqn', 'eqns', 'ex', 'resp', 'viz', 'ibid', 'est', 'max', 'min'];
   var LIG = { 'ﬀ': 'ff', 'ﬁ': 'fi', 'ﬂ': 'fl', 'ﬃ': 'ffi', 'ﬄ': 'ffl', 'ﬅ': 'st', 'ﬆ': 'st' };
   function clean(s) { return s.replace(/[ﬀ-ﬆ]/g, function (c) { return LIG[c]; }).replace(/­/g, '').replace(/\s+/g, ' '); }
+  // 中日韩文字与全角标点：中文 PDF（比如论文项目翻译出的中文稿）也走同一套识别
+  var CJ = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+  var CJG = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/g;
+  function cjkCount(t) { return (t.match(CJG) || []).length; }
   function median(a) { if (!a.length) return 0; var b = a.slice().sort(function (x, y) { return x - y; }); return b[Math.floor(b.length / 2)]; }
 
   // ---------------------------------------------------------------- 句子切分（带字符位置）
+  function lead(piece) { return piece.length - piece.replace(/^\s+/, '').length; }
   function splitSentences(text) {
+    var cj = cjkCount(text);
+    if (cj && cj >= 0.2 * (text.replace(/\s/g, '').length)) return splitZh(text);
+    return splitEn(text);
+  }
+  // 中文：在 。！？ 后断句（连同后面的引号、括号）；英文句号后面紧跟中文也断
+  function splitZh(text) {
+    var out = [], start = 0, re = /[。！？]+[”’」』）)]*|[!?]+[”’」』）)]*(?=\s*[\u3400-\u9fff])|\.(?=\s*[\u3400-\u9fff“「（])/g, m;
+    while ((m = re.exec(text))) {
+      var end = m.index + m[0].length, piece = text.slice(start, end);
+      if (piece.trim()) out.push([start + lead(piece), end]);
+      start = end;
+    }
+    var rest = text.slice(start);
+    if (rest.trim()) out.push([start + lead(rest), text.replace(/\s+$/, '').length]);
+    return out;
+  }
+  function splitEn(text) {
     var out = [], start = 0, re = /([.!?]+["'”’)\]]*)(\s+)/g, m;
     while ((m = re.exec(text))) {
       var end = m.index + m[1].length, nxt = re.lastIndex;
@@ -62,7 +84,8 @@
           lines.push(cur);
         }
         var sep = '';
-        if (cur.text && gap > 0.12 * it.size && !/\s$/.test(cur.text) && !/^\s/.test(it.s)) sep = ' ';
+        if (cur.text && gap > 0.12 * it.size && !/\s$/.test(cur.text) && !/^\s/.test(it.s) &&
+            !(CJ.test(cur.text.charAt(cur.text.length - 1)) && CJ.test(it.s.charAt(0)))) sep = ' ';
         cur.text += sep;
         var cs = cur.text.length;
         cur.text += it.s;
@@ -132,16 +155,19 @@
 
     // ---------------- 行 → 段落
     var paras = [], cur = null, inRefs = false;
-    var CAP = /^(Figure|Fig\.|Table|Algorithm|Listing)\s*[A-Z]?\d+[.:]?/;
-    var HEAD_NUM = /^((\d+(\.\d+)*\.?)|([A-Z](\.\d+)*\.?)|([IVX]+\.))\s+[A-Z][^.]{1,90}$/;
-    var HEAD_WORD = /^(Abstract|ABSTRACT|References|REFERENCES|Bibliography|Acknowledg(e)?ments?|ACKNOWLEDG(E)?MENTS?|Appendix|APPENDIX|Introduction|INTRODUCTION|Conclusions?|CONCLUSIONS?|Related Work|RELATED WORK)\b\.?$/;
-    function letters(t) { return (t.match(/[A-Za-z]/g) || []).length; }
+    var CAP = /^((Figure|Fig\.|Table|Algorithm|Listing)\s*[A-Z]?\d+[.:]?|(图|表|算法)\s*[A-Z]?\d+)/;
+    var HEAD_NUM = /^((\d+(\.\d+)*\.?)|([A-Z](\.\d+)*\.?)|([IVX]+\.))(\s+[A-Z]|\s*[\u3400-\u9fff])[^.。]{1,90}$/;
+    var HEAD_WORD = /^((Abstract|ABSTRACT|References|REFERENCES|Bibliography|Acknowledg(e)?ments?|ACKNOWLEDG(E)?MENTS?|Appendix|APPENDIX|Introduction|INTRODUCTION|Conclusions?|CONCLUSIONS?|Related Work|RELATED WORK)\b\.?|摘\s*要|参\s*考\s*文\s*献|致\s*谢|附\s*录|引\s*言|结\s*论|相关工作)$/;
+    var REFS = /^(\d+\.?\s*)?(References|REFERENCES|Bibliography|参\s*考\s*文\s*献)/;
+    var END = /[.!?:。！？：]["'”’)）」』]?$/;
+    function letters(t) { return (t.match(/[A-Za-z]/g) || []).length + cjkCount(t); }
+    function words(t) { return (t.match(/[A-Za-z]{3,}/g) || []).length + Math.floor(cjkCount(t) / 2); }
     function isMath(l) {
       var t = l.text, lt = letters(t);
       var centered = l.x0 > l.cx0 + 2 * body && l.x1 < l.cx1 - 1.5 * body;
       var eqno = /\(\d+[a-z]?\)\s*$/.test(t);
-      var words = (t.match(/[A-Za-z]{3,}/g) || []).length;
-      return (eqno && (centered || words < 6)) || (centered && words < 3 && t.length > 2) || (lt / Math.max(1, t.length) < 0.35 && t.length > 4 && words < 4);
+      var nw = words(t);
+      return (eqno && (centered || nw < 6)) || (centered && nw < 3 && t.length > 2) || (lt / Math.max(1, t.length) < 0.35 && t.length > 4 && nw < 4);
     }
     function close() { if (cur) { if (!cur.inList) paras.push(cur); cur.inList = true; cur = null; } }
     function start(kind, l, extra) {
@@ -156,10 +182,10 @@
       var small = l.size < body * 0.84, big = l.size > body * 1.12;
       var short = (l.x1 - l.x0) < 0.7 * (l.cx1 - l.cx0);
       // 标题
-      var headWord = HEAD_WORD.test(t), headNum = HEAD_NUM.test(t) && short && !/[.,;:]$/.test(t) && t.split(' ').length <= 14;
-      if ((big && t.length < 200 && !CAP.test(t)) || headWord || (headNum && l.size >= body * 0.95 && !(cur && cur.kind === 'text' && cur.lines.length && !/[.!?:]$/.test(cur.lines[cur.lines.length - 1].text.trim()) && cur.page === l.page && Math.abs(cur.lines[cur.lines.length - 1].y - l.y) < 1.6 * body))) {
+      var headWord = HEAD_WORD.test(t), headNum = HEAD_NUM.test(t) && short && !/[.,;:。，；：]$/.test(t) && t.split(' ').length <= 14 && cjkCount(t) <= 30;
+      if ((big && t.length < 200 && !CAP.test(t)) || headWord || (headNum && l.size >= body * 0.95 && !(cur && cur.kind === 'text' && cur.lines.length && !END.test(cur.lines[cur.lines.length - 1].text.trim()) && cur.page === l.page && Math.abs(cur.lines[cur.lines.length - 1].y - l.y) < 1.6 * body))) {
         if (cur && cur.kind === 'heading' && cur.page === l.page && Math.abs(l.size - cur.size) < 0.6 && prev && prev.y - l.y < 2.2 * l.size && prev.col === l.col) { cur.lines.push(l); prev = l; return; }
-        inRefs = /^(\d+\.?\s+)?(References|REFERENCES|Bibliography)\b/.test(t);
+        inRefs = REFS.test(t);
         start('heading', l, { level: big ? (l.size > body * 1.6 ? 1 : 2) : (/^\d+\.\d+/.test(t) ? 3 : 2) });
         prev = l; return;
       }
@@ -178,7 +204,7 @@
         var last = cur.lines[cur.lines.length - 1], lt = last.text.trim();
         var sameFlow = last.page === l.page && last.col === l.col;
         var lead = last.y - l.y;
-        var ended = /[.!?:]["'”’)]?$/.test(lt);
+        var ended = END.test(lt);
         var lastShort = last.x1 < last.cx1 - 2.5 * body;
         var indent = l.x0 > l.cx0 + 0.7 * body && l.x0 < l.cx0 + 4 * body;
         if (sameFlow) {
@@ -188,14 +214,14 @@
           newPara = ended || /^[A-Z]/.test(t) && indent;
         }
       }
-      if (newPara && /^[a-z]/.test(t)) {
+      if (newPara && (/^[a-z]/.test(t) || CJ.test(t.charAt(0)) && cur && cur.kind === 'text' && !(cur.lines[cur.lines.length - 1].page === l.page && cur.lines[cur.lines.length - 1].col === l.col))) {
         // 小写开头：多半是被图、表、公式或分栏打断的上一段，接回去
         var back = cur && cur.kind === 'text' ? cur : null;
         for (var j = paras.length - 1; !back && j >= 0 && j >= paras.length - 6; j--) {
           if (paras[j].kind === 'text') { back = paras[j]; break; }
           if (paras[j].kind === 'heading') break;
         }
-        if (back && !/[.!?]["'”’)]?$/.test(back.lines[back.lines.length - 1].text.trim())) {
+        if (back && !/[.!?。！？]["'”’)）」』]?$/.test(back.lines[back.lines.length - 1].text.trim())) {
           if (cur !== back) close();
           cur = back; cur.lines.push(l); prev = l; return;
         }
@@ -213,7 +239,7 @@
         var t = l.text, base;
         if (text) {
           if (/[A-Za-z]-$/.test(text) && /^[a-z]/.test(t)) { text = text.slice(0, -1); }   // 断词连字符
-          else text += ' ';
+          else if (!(CJ.test(text.charAt(text.length - 1)) && CJ.test(t.charAt(0)))) text += ' ';   // 中文换行不加空格
         }
         base = text.length;
         text += t;
@@ -236,7 +262,7 @@
       var all = rectsOf(0, text.length);
       if (p.kind === 'heading') { out.push({ kind: 'heading', level: p.level, text: text, page: p.page, rects: all }); return; }
       if (p.kind === 'math') { out.push({ kind: 'math', text: text, page: p.page, rects: all }); return; }
-      if (p.kind === 'text' && text.length < 30 && !/[.!?:]$/.test(text)) return;   // 图里的零散文字
+      if (p.kind === 'text' && text.length + cjkCount(text) < 30 && !END.test(text)) return;   // 图里的零散文字
       var bad = (text.match(/[\u0000-\u0008\u000b-\u001f\uFFFD]/g) || []).length;
       if (bad > text.length * 0.1) { garbled++; return; }   // 字体没有编码表，文字层是乱码
       var sents = splitSentences(text).map(function (r) { return { t: text.slice(r[0], r[1]).trim(), r: rectsOf(r[0], r[1]) }; })
@@ -246,8 +272,8 @@
     // 首页摘要之前的作者、单位、邮箱不翻译，只保留论文标题
     var title = '';
     for (var ai = 0; ai < out.length && out[ai].page <= 1; ai++) {
-      if (out[ai].kind === 'heading' && /^(\d+\.?\s*)?abstract\b/i.test(out[ai].text)) break;
-      if (out[ai].kind === 'text' && /^(\d+\.?\s*)?abstract\b/i.test(out[ai].text)) break;
+      if (out[ai].kind === 'heading' && /^(\d+\.?\s*)?(abstract\b|摘\s*要)/i.test(out[ai].text)) break;
+      if (out[ai].kind === 'text' && /^(\d+\.?\s*)?(abstract\b|摘\s*要)/i.test(out[ai].text)) break;
     }
     if (ai < out.length && out[ai].page <= 1 && ai > 0) {
       var front = out.slice(0, ai), t0 = front[0];
@@ -266,7 +292,7 @@
     return { body: body, paras: out, garbled: garbled, title: title };
   }
 
-  var api = { analyze: analyze, splitSentences: splitSentences, pageLines: pageLines };
+  var api = { analyze: analyze, splitSentences: splitSentences, pageLines: pageLines, cjkCount: cjkCount };
   root.PWPdfLayout = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : this);

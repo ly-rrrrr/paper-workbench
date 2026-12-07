@@ -593,7 +593,7 @@
 
   // ------------------------------------------------------------------ 视图切换
   function showView(v) {
-    if (['work', 'read', 'insights', 'settings'].indexOf(v) < 0) v = 'work';
+    if (['work', 'read', 'review', 'insights', 'settings'].indexOf(v) < 0) v = 'work';
     if (S.view === 'work' && v !== 'work') stashDraft();
     S.view = v;
     document.body.dataset.view = v;
@@ -603,6 +603,7 @@
     if (v === 'insights') renderInsights();
     if (v === 'settings') renderSettings();
     if (window.PWRead) window.PWRead.onView(v);
+    if (window.PWReview) window.PWReview.onView(v);
     window.scrollTo(0, 0);
   }
 

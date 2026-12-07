@@ -5,6 +5,7 @@
 Two tools in one local app: a **paper reader** that puts the original arXiv PDF side by side with an aligned translation, and a **hand-rewriting workbench** where you turn an AI-generated draft, sentence by sentence and by your own hand, into writing that sounds like *you*.
 
 - **Paper reading** – enter an arXiv ID (or upload a PDF). The original PDF is rendered untouched on the left, the translation on the right, aligned sentence by sentence or paragraph by paragraph; hover or click to highlight the same sentence on both sides. Translation via any OpenAI-compatible LLM API, DeepL, Google, or your ChatGPT subscription (official *Sign in with ChatGPT*).
+- **Review & annotate** – review your own paper like Word's review mode: your LaTeX-compiled English PDF on the left, its Chinese translation PDF on the right, aligned sentence by sentence. Drag-select any text to leave a typed note, then export a self-explaining Markdown "review pack" to hand to the Claude working on your paper. Each recompile is a new round; open notes carry over and show how the sentence changed.
 - **Hand-rewriting workbench** – the AI draft stays read-only on the left, your own revision lives on the right. Pick a sentence or a paragraph, rewrite it, see the diff against the AI text, undo anything. Every edit is logged as a trace (before / after / context) you can review or export.
 - **Math-aware** – KaTeX rendering for `$…$` / `$$…$$`; formulas are never split and are masked before translation.
 - **Private by design** – pure Python standard library + SQLite, no third-party packages, no build step. All data (drafts, edits, API keys, login tokens, PDFs) stays in `data/` on your machine.
@@ -61,6 +62,7 @@ Pushing a tag like `v0.5.0` runs [`.github/workflows/release.yml`](.github/workf
 两个工具，一个本地应用：
 
 - **论文阅读**：输入 arXiv 编号（或上传 PDF），左边是一个字不改的原版 PDF，右边是逐句对齐的译文，鼠标移到哪句，两边一起高亮。
+- **审阅批注**：像 Word 审阅一样批注自己的论文。左边是本地编译出的英文 PDF，右边是对应的中文 PDF，逐句对齐；拖选任意文字就能留批注，最后导出一份自带说明的审阅包交给论文项目的 Claude。每次重新编译算一轮，没处理完的批注会带到下一轮，并标出原句改了什么。
 - **论文手搓工作台**：左栏 AI 初稿，右栏你的修改稿；逐句或逐段改写，实时看到与 AI 原文的差异，每次修改都会记成一条轨迹，可以回看和导出。
 
 当前版本 **v0.5**：论文阅读（原版 PDF + 逐页译文对照）和改写工作台（导入、双栏对照、按句 / 按段改写、撤销、修改轨迹、导出）都可以用。
@@ -104,6 +106,15 @@ Pushing a tag like `v0.5.0` runs [`.github/workflows/release.yml`](.github/workf
 - 打开新论文后不会自动翻译，点“翻译全文”开始，随时可以停止、继续；“打开论文”菜单里可以导出中英对照 Markdown。
 - 数据同样存在 `data/workbench.db`：`documents.kind = 'reading'` 的是阅读的论文，译文在 `units.trans_text`，每句在 PDF 上的位置在 `units.anchor`，不影响改写稿。
 
+## 审阅批注
+
+- **新建审阅**：顶部“审阅批注”→“新建审阅”，选（或拖入）英文 PDF 和中文 PDF。两份都只读取，不会改动原文件。工作台识别两份 PDF 的版面，先按章节标题、再按段落和句子，把中英文一一对齐。
+- **对照**：两栏都是原版 PDF，图、公式、版面都保留。鼠标移到任意一句，两栏对应的句子一起高亮；单击一句，另一栏会滚到同一句。英文 PDF 的缩放按钮对两栏同时生效。
+- **批注**：在任意一栏拖选文字，弹出批注框：选类型（措辞 / 逻辑 / 术语 / 引用 / 疑问 / 其他），写下疑惑或意见（也可以空着只做标记），`Ctrl+Enter` 保存。批注在页面上画下划线，编号标在页边；另一栏的对应句子用虚线框标出。右侧“批注列表”里可以改说明、改类型，标记“待处理 / 已解决 / 不改了”。
+- **导出审阅包**：“导出审阅包”可以复制到剪贴板、保存到 `exports/` 或下载。审阅包是 Markdown，开头写好了给 Claude 的说明，每条批注带着：选中的原文、所在的整句英文、对应的中文、章节和页码、你的批注，以及之前轮次的记录。把它粘贴或上传到 Claude 桌面版的论文项目里，那边就能逐条理解并修改。
+- **多轮复审**：Claude 改完、你重新编译并重新翻译后，在“审阅”菜单里点“开始新一轮”，选新的两份 PDF。上一轮还没处理的批注会自动带过来：原句没变、原句改过（可以展开看逐词对比）、找不到原句，三种情况分别标出。旧轮次随时可以在轮次下拉框里回看。
+- **识别的局限**：和论文阅读一样，句子是从 PDF 文字层推出来的。中文 PDF 需要带文字编码（xelatex / ctex 编译的一般都可以）；扫描版没法识别。对齐靠章节编号和长度，翻译时大段增删的地方可能对不准，不影响在 PDF 上拖选批注。
+
 ## 论文手搓工作台
 
 - **导入初稿**：粘贴文字，或选 / 拖入 .txt、.md 文件。空行分段，`#` 开头当标题，```` ``` ```` 和 `$$` 包住的块整段保留不切句。导入后左右两栏完全一致。
@@ -126,7 +137,8 @@ app/
   server.py              本地服务：Python 标准库 http.server + sqlite3
   reading.py             论文阅读：arXiv 抓取、PDF / LaTeXML 解析、翻译接口
   chatgpt_auth.py        用 ChatGPT 账号登录（OAuth + PKCE）
-  static/                页面（index.html、style.css、app.js 改写、read.js 阅读、pdflayout.js 版面识别；无框架无构建）
+  review.py              审阅批注：轮次、批注、审阅包
+  static/                页面（index.html、style.css、app.js 改写、read.js 阅读、review.js 审阅、pdflayout.js 版面识别、align.js 中英对齐；无框架无构建）
   static/vendor/         KaTeX、pdf.js（离线使用，各自的许可证在对应目录）
 data/                    本地数据（首次启动时生成，不进 git）
 exports/                 “保存到 exports 文件夹”的输出

@@ -23,6 +23,7 @@
   <nav class="nav" aria-label="主导航">
     <a href="#work" data-view="work">工作台</a>
     <a href="#read" data-view="read">论文阅读</a>
+    <a href="#review" data-view="review">审阅批注</a>
     <a href="#insights" data-view="insights">写作轨迹</a>
     <a href="#settings" data-view="settings">设置</a>
   </nav>
@@ -267,7 +268,108 @@
       </div>
     </div>
   </section>
+  <!-- 审阅批注：左英文 PDF，右中文 PDF，拖选留批注，导出审阅包 -->
+  <section id="view-review" class="view" hidden>
+    <div class="toolbar">
+      <label class="doc-pick" id="rv-pick" title="切换审阅" hidden>
+        <span class="sr-only">当前审阅</span>
+        <select id="rv-select"></select>
+      </label>
+      <label class="doc-pick rv-round-pick" id="rv-round-pick" title="切换轮次" hidden>
+        <span class="sr-only">轮次</span>
+        <select id="rv-round"></select>
+      </label>
+      <span class="counter" id="rv-counter"></span>
+      <div class="toolbar-right">
+        <button type="button" class="btn" id="rv-side-btn" aria-pressed="true" hidden>批注列表</button>
+        <div class="menu-wrap" id="rv-pack-wrap" hidden>
+          <button type="button" class="btn btn-primary" id="rv-pack-btn" aria-haspopup="menu" aria-expanded="false">导出审阅包</button>
+          <div class="menu" id="rv-pack-menu" role="menu" hidden>
+            <span class="menu-lbl">交给论文项目的 Claude</span>
+            <a role="menuitem" data-pack="copy">复制审阅包（待处理的批注）</a>
+            <a role="menuitem" data-pack="save">保存到 exports 文件夹 (.md)</a>
+            <a role="menuitem" data-pack="download">下载 (.md)</a>
+            <a role="menuitem" data-pack="preview">预览审阅包</a>
+            <span class="menu-lbl">存档</span>
+            <a role="menuitem" data-pack="copy-all">复制本轮全部批注（含已解决）</a>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" class="btn" id="rv-more" aria-haspopup="menu" aria-expanded="false">审阅 ▾</button>
+          <div class="menu" id="rv-more-menu" role="menu" hidden>
+            <a role="menuitem" data-rv="new">新建审阅…</a>
+            <span class="menu-lbl">这份审阅</span>
+            <a role="menuitem" data-rv="round" data-need>开始新一轮（重新编译后）…</a>
+            <a role="menuitem" data-rv="rename" data-need>重命名</a>
+            <a role="menuitem" data-rv="delete" data-need class="danger">删除这份审阅</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="rv-empty" class="empty" hidden>
+      <div class="empty-card">
+        <div class="empty-icon" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg>
+        </div>
+        <h2>像 Word 审阅一样批注你的论文</h2>
+        <p>选你编译好的英文 PDF 和对应的中文 PDF，左右逐句对齐。拖选任意文字就能留批注，最后导出审阅包交给论文项目的 Claude。</p>
+        <button type="button" class="btn btn-primary" data-rv="new">新建审阅</button>
+      </div>
+    </div>
+    <div id="rv-main" class="rv-main" hidden></div>
+  </section>
 </main>
+
+<!-- 新建审阅 / 开始新一轮 -->
+<div class="modal" id="rv-modal" hidden>
+  <div class="modal-card rv-modal-card" role="dialog" aria-modal="true" aria-labelledby="rv-modal-title">
+    <div class="modal-head">
+      <h2 id="rv-modal-title">新建审阅</h2>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <p class="small muted" id="rv-modal-sub">两份 PDF 都从本机选择。工作台只读取它们，不会改动你的文件。</p>
+    <div class="rv-title-row" id="rv-title-row">
+      <label class="small muted" for="rv-title">标题（可不填，默认取英文 PDF 的论文标题）</label>
+      <input id="rv-title" type="text" class="input" placeholder="例如 Retrieval-Augmented Style Alignment">
+    </div>
+    <div class="rv-files">
+      <label class="rv-file" data-side="en">
+        <span class="rv-file-k">英文 PDF</span>
+        <span class="rv-file-v" data-v>点这里选择，或把文件拖进来</span>
+        <input type="file" accept=".pdf,application/pdf" data-file="en">
+      </label>
+      <label class="rv-file" data-side="zh">
+        <span class="rv-file-k">中文 PDF</span>
+        <span class="rv-file-v" data-v>点这里选择，或把文件拖进来</span>
+        <input type="file" accept=".pdf,application/pdf" data-file="zh">
+      </label>
+    </div>
+    <p class="form-error" id="rv-modal-err" hidden></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close>取消</button>
+      <button type="button" class="btn btn-primary" id="rv-go" disabled>开始审阅</button>
+    </div>
+  </div>
+</div>
+
+<!-- 审阅包预览 -->
+<div class="modal" id="rv-preview" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="rv-preview-title">
+    <div class="modal-head">
+      <h2 id="rv-preview-title">审阅包预览</h2>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <textarea class="input rv-preview-text" id="rv-preview-text" rows="20" readonly></textarea>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close>关闭</button>
+      <button type="button" class="btn btn-primary" data-pack="copy">复制</button>
+    </div>
+  </div>
+</div>
 
 <!-- 导入弹窗 -->
 <div class="modal" id="import-modal" hidden>
@@ -301,5 +403,7 @@
 <script src="vendor/pdfjs/pdf.min.js"></script>
 <script src="pdflayout.js"></script>
 <script src="read.js"></script>
+<script src="align.js"></script>
+<script src="review.js"></script>
 </body>
 </html>
