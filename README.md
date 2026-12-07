@@ -1,10 +1,11 @@
-# Paper Workbench · 论文阅读 + 论文手搓工作台
+# Paper Workbench · 论文阅读 + 审阅批注 + 论文手搓工作台
 
 **English** | [中文](#中文)
 
-Two tools in one local app: a **paper reader** that puts the original arXiv PDF side by side with an aligned translation, and a **hand-rewriting workbench** where you turn an AI-generated draft, sentence by sentence and by your own hand, into writing that sounds like *you*.
+Three tools in one local app: a **paper reader** that puts the original arXiv PDF side by side with an aligned translation (plus a **paper library** to grade and track what you read), a **review mode** for annotating your own paper's English and Chinese PDFs, and a **hand-rewriting workbench** where you turn an AI-generated draft, sentence by sentence and by your own hand, into writing that sounds like *you*.
 
-- **Paper reading** – enter an arXiv ID (or upload a PDF). The original PDF is rendered untouched on the left, the translation on the right, aligned sentence by sentence or paragraph by paragraph; hover or click to highlight the same sentence on both sides. Translation via any OpenAI-compatible LLM API, DeepL, Google, or your ChatGPT subscription (official *Sign in with ChatGPT*).
+- **Paper reading** – enter an arXiv ID (or upload a PDF). The original PDF is rendered untouched on the left, the translation on the right, aligned sentence by sentence or paragraph by paragraph; hover or click to highlight the same sentence on both sides, and switch the PDF between drag and select-text. Translation via any OpenAI-compatible LLM API, DeepL, Google, or your ChatGPT subscription (official *Sign in with ChatGPT*).
+- **Paper library** – every paper you've opened on one dashboard: arXiv ID, the conference or journal it appeared in (looked up automatically from arXiv, DBLP and Semantic Scholar), grade (deep read / skim / archive), status (to read / reading / done), tags, notes and translation progress, with search, filters, sorting and card or list view.
 - **Review & annotate** – review your own paper like Word's review mode: your LaTeX-compiled English PDF on the left, its Chinese translation PDF on the right, aligned sentence by sentence. Drag-select any text to leave a typed note, then export a self-explaining Markdown "review pack" to hand to the Claude working on your paper. Each recompile is a new round; open notes carry over and show how the sentence changed.
 - **Hand-rewriting workbench** – the AI draft stays read-only on the left, your own revision lives on the right. Pick a sentence or a paragraph, rewrite it, see the diff against the AI text, undo anything. Every edit is logged as a trace (before / after / context) you can review or export.
 - **Math-aware** – KaTeX rendering for `$…$` / `$$…$$`; formulas are never split and are masked before translation.
@@ -12,11 +13,15 @@ Two tools in one local app: a **paper reader** that puts the original arXiv PDF 
 
 ![Paper reading: original PDF on the left, aligned translation on the right](docs/screenshots/reading.png)
 
+![Paper library: grades, reading status, venues and tags at a glance](docs/screenshots/library.png)
+
+![Review mode: English PDF and Chinese PDF aligned sentence by sentence, with notes](docs/screenshots/review.png)
+
 ![Rewrite workbench: AI draft on the left, your revision on the right](docs/screenshots/workbench.png)
 
 ![Sentence-level editing with diff against the AI text and live formula preview](docs/screenshots/workbench-edit.png)
 
-<sub>Screenshots use a made-up demo draft and the public pdf.js sample paper (Gal et al., PLDI 2009) with a hand-written demo translation.</sub>
+<sub>Screenshots use made-up demo drafts, demo library entries and the public pdf.js sample paper (Gal et al., PLDI 2009) with a hand-written demo translation.</sub>
 
 ## Download & run
 
@@ -51,7 +56,7 @@ pyinstaller --onefile --name PaperWorkbench --paths app --add-data "app/static:s
 # → dist/PaperWorkbench(.exe)
 ```
 
-Pushing a tag like `v0.5.0` runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds Windows / macOS / Linux binaries and attaches them to a GitHub Release.
+Publishing a release with a tag like `v0.6.0` runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds Windows / macOS / Linux binaries and attaches them to a GitHub Release.
 
 ---
 
@@ -59,9 +64,9 @@ Pushing a tag like `v0.5.0` runs [`.github/workflows/release.yml`](.github/workf
 
 # 中文说明
 
-两个工具，一个本地应用：
+三个工具，一个本地应用：
 
-- **论文阅读**：输入 arXiv 编号（或上传 PDF），左边是一个字不改的原版 PDF，右边是逐句对齐的译文，鼠标移到哪句，两边一起高亮。
+- **论文阅读**：输入 arXiv 编号（或上传 PDF），左边是一个字不改的原版 PDF，右边是逐句对齐的译文，鼠标移到哪句，两边一起高亮；左栏 PDF 可以在“拖动”和“选文字”之间切换。自带**论文库**：分级（精读 / 泛读 / 存档）、阅读状态、自动识别的会议期刊、标签和笔记，一屏总览。
 - **审阅批注**：像 Word 审阅一样批注自己的论文。左边是本地编译出的英文 PDF，右边是对应的中文 PDF，逐句对齐；拖选任意文字就能留批注，最后导出一份自带说明的审阅包交给论文项目的 Claude。每次重新编译算一轮，没处理完的批注会带到下一轮，并标出原句改了什么。
 - **论文手搓工作台**：左栏 AI 初稿，右栏你的修改稿；逐句或逐段改写，实时看到与 AI 原文的差异，每次修改都会记成一条轨迹，可以回看和导出。
 
@@ -163,7 +168,7 @@ pip install pyinstaller
 pyinstaller --onefile --name PaperWorkbench --paths app --add-data "app/static:static" app/server.py
 ```
 
-推送 `v*` 标签（如 `git tag v0.5.0 && git push --tags`）会自动在 GitHub Actions 上打出三个系统的版本并发布到 Releases。
+在 GitHub 上发布一个 `v*` 标签的 Release（如 `v0.6.0`）会自动在 GitHub Actions 上打出三个系统的版本并挂到这个 Release 上。
 
 ## 许可证
 
