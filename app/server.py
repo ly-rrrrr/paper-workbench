@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, quote, urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reading  # noqa: E402  论文阅读模式：arXiv 抓取与翻译
 import chatgpt_auth  # noqa: E402  用 ChatGPT 账号登录，翻译用订阅额度
+import review  # noqa: E402  审阅批注模式：中英 PDF 对照、批注、审阅包
 
 VERSION = "0.6.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -123,6 +124,7 @@ def init_db():
                              ("documents", "venue", "TEXT")):
         if col not in {r[1] for r in con.execute("PRAGMA table_info(%s)" % table)}:
             con.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, decl))
+    review.init(con)   # 审阅批注模式的表（独立于上面几张）
     con.execute("PRAGMA user_version = 4")
     con.commit()
     con.close()
@@ -1119,7 +1121,7 @@ class Handler(BaseHTTPRequestHandler):
                     con.close()
             if result is not None:
                 self.send_json(result)
-        except ApiError as e:
+        except (ApiError, review.ReviewError) as e:
             self.send_json({"error": e.msg}, e.status)
         except Exception as e:  # noqa
             import traceback
@@ -1193,6 +1195,11 @@ class Handler(BaseHTTPRequestHandler):
                     "docs": con.execute("SELECT COUNT(*) FROM documents WHERE COALESCE(kind,'draft')='draft'").fetchone()[0],
                     "export_dir": os.path.abspath(EXPORT_DIR),
                     "papers": con.execute("SELECT COUNT(*) FROM documents WHERE kind='reading'").fetchone()[0]}
+        if parts and parts[0] in ("reviews", "annotations"):
+            res = review.route(con, method, parts, q, self.read_body, PDF_DIR, EXPORT_DIR, safe_filename)
+            if res is None:
+                raise ApiError(404, "没有这个接口")
+            return res
         if parts == ["reading", "pdf-doc"] and method == "POST":
             return create_pdf_doc(con, self.read_body())
         if parts == ["translate", "config"]:
