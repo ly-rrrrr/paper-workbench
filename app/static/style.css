@@ -448,3 +448,34 @@ textarea.tr-gloss { min-height: 70px; padding: 8px 12px; }
 .r-zask label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-2); }
 .r-zask-act { display: flex; justify-content: flex-end; gap: 8px; }
 .reading.pdfmode .r-pane.left.panning, .reading.pdfmode .r-pane.left.panning .r-pagebox { cursor: grabbing !important; user-select: none; }
+
+/* v0.5.4：论文阅读铺满屏幕 —— 去掉两侧留白、顶部两行合成一条细栏 */
+body[data-view="read"] .topbar { padding-top: 6px; padding-bottom: 6px; }
+body[data-view="read"] .logo { width: 30px; height: 30px; }
+body[data-view="read"] .nav a { padding: 6px 14px; }
+body[data-view="read"] main { max-width: none; padding: 8px 14px 0; }
+body[data-view="read"] #r-compare:not(.pdfmode) { width: 100%; max-width: 1360px; margin: 0 auto; }
+#view-read { gap: 8px; }
+#view-read .toolbar { flex-wrap: nowrap; gap: 8px 14px; min-height: 36px; }
+#view-read .toolbar .seg { padding: 2px; }
+#view-read .toolbar .seg button { min-height: 28px; padding: 0 14px; font-size: 13px; }
+#view-read .toolbar .btn { min-height: 32px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
+#view-read .toolbar .doc-pick select { min-height: 32px; border-radius: 10px; font-size: 13px; }
+#view-read .r-head { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; gap: 6px 14px; padding: 0; background: none; border: 0; border-radius: 0; }
+#view-read .r-head .r-meta { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
+#view-read .r-head .r-links { flex: none; flex-wrap: nowrap; gap: 6px 12px; }
+#view-read .r-head .r-authors { min-width: 0; max-width: none; }
+#view-read .r-head .r-note { flex-basis: auto; min-width: 0; padding: 4px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-read .reading.pdfmode { column-gap: 10px; }
+#view-read .reading.pdfmode .cell.head { padding: 8px 14px 6px 18px; border-radius: 14px 14px 0 0; }
+#view-read .reading.pdfmode .cell.right.head { padding-right: 18px; }
+#view-read .reading.pdfmode .cell.foot { padding-bottom: 8px; border-radius: 0 0 14px 14px; }
+#view-read .reading.pdfmode .r-pane.left { padding: 2px 10px 2px 12px; }
+#view-read .reading.pdfmode .r-pane.right { padding: 0 20px 12px; }
+@media (max-width: 1100px) {
+  #view-read .toolbar { flex-wrap: wrap; }
+  #view-read .r-head { order: 3; flex-basis: 100%; }
+}
+@media (max-width: 860px) {
+  body[data-view="read"] main { padding: 8px 10px 24px; }
+}

@@ -596,6 +596,7 @@
     if (['work', 'read', 'insights', 'settings'].indexOf(v) < 0) v = 'work';
     if (S.view === 'work' && v !== 'work') stashDraft();
     S.view = v;
+    document.body.dataset.view = v;
     $$('.view').forEach(function (el) { el.hidden = el.id !== 'view-' + v; });
     $$('.nav a').forEach(function (a) { if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (v === 'work') renderWork();
