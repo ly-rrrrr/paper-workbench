@@ -119,10 +119,7 @@
     $('#r-back').hidden = !(lib && R.doc);
     if (R.doc) $('#r-back').textContent = '← 回到《' + R.doc.title + '》';
     $('#r-seg').hidden = lib;
-    $('#r-hint').hidden = lib;
     $$('#r-seg button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.rmode === R.mode)); });
-    $('#r-hint').textContent = R.mode === 'sent' ? '单击一句，左右两栏对齐高亮；双击译文打开小卡片，可以重译或修改'
-      : '单击一段，左右两栏对齐高亮；双击译文打开小卡片，可以重译这一段';
     renderCounter();
   }
 
@@ -223,7 +220,7 @@
       '<div class="r-meta"><span class="pill">' + (m.id ? 'arXiv:' + esc(m.id) : '本地 PDF') + '</span>' + (m.published ? '<span class="muted small">' + esc(m.published) + '</span>' : '') +
       (au ? '<span class="muted small r-authors" title="' + esc(authors.join(', ')) + '">' + esc(au) + '</span>' : '') + '</div>' +
       '<div class="r-links">' + links.join('') + trans + '</div>' +
-      (m.note ? '<p class="r-note">' + esc(m.note) + '</p>' : '');
+      (m.note ? '<p class="r-note" title="' + esc(m.note) + '">' + esc(m.note) + '</p>' : '');
   }
 
   function unitHtml(p, u, side, st) {
@@ -943,7 +940,7 @@
     var c = $('#r-compare'), lp = $('#r-lpane');
     if (!c || !lp) return;
     var top = lp.getBoundingClientRect().top + window.scrollY;
-    c.style.setProperty('--pane-h', Math.max(420, Math.round(innerHeight - top - 22)) + 'px');
+    c.style.setProperty('--pane-h', Math.max(420, Math.round(innerHeight - top - 10)) + 'px');
   }
   function observePages(c) {
     if (PDF.observer) PDF.observer.disconnect();

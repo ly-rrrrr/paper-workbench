@@ -113,7 +113,7 @@
         <button type="button" data-rmode="sent" aria-pressed="true">按句</button>
         <button type="button" data-rmode="para" aria-pressed="false">按段</button>
       </div>
-      <span class="hint" id="r-hint">鼠标移到任意一句，左右两栏会一起高亮</span>
+      <div id="r-head" class="r-head" hidden></div>
       <div class="toolbar-right">
         <label class="doc-pick" id="r-pick" title="切换论文">
           <span class="sr-only">当前论文</span>
@@ -218,7 +218,6 @@
       </form>
     </div>
 
-    <div id="r-head" class="r-head" hidden></div>
     <div id="r-compare" class="compare reading" hidden></div>
     <input type="file" id="r-file" accept=".pdf,application/pdf" hidden>
   </section>

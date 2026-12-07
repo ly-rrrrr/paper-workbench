@@ -449,6 +449,37 @@ textarea.tr-gloss { min-height: 70px; padding: 8px 12px; }
 .r-zask-act { display: flex; justify-content: flex-end; gap: 8px; }
 .reading.pdfmode .r-pane.left.panning, .reading.pdfmode .r-pane.left.panning .r-pagebox { cursor: grabbing !important; user-select: none; }
 
+/* v0.5.4：论文阅读铺满屏幕 —— 去掉两侧留白、顶部两行合成一条细栏 */
+body[data-view="read"] .topbar { padding-top: 6px; padding-bottom: 6px; }
+body[data-view="read"] .logo { width: 30px; height: 30px; }
+body[data-view="read"] .nav a { padding: 6px 14px; }
+body[data-view="read"] main { max-width: none; padding: 8px 14px 0; }
+body[data-view="read"] #r-compare:not(.pdfmode) { width: 100%; max-width: 1360px; margin: 0 auto; }
+#view-read { gap: 8px; }
+#view-read .toolbar { flex-wrap: nowrap; gap: 8px 14px; min-height: 36px; }
+#view-read .toolbar .seg { padding: 2px; }
+#view-read .toolbar .seg button { min-height: 28px; padding: 0 14px; font-size: 13px; }
+#view-read .toolbar .btn { min-height: 32px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
+#view-read .toolbar .doc-pick select { min-height: 32px; border-radius: 10px; font-size: 13px; }
+#view-read .r-head { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; gap: 6px 14px; padding: 0; background: none; border: 0; border-radius: 0; }
+#view-read .r-head .r-meta { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
+#view-read .r-head .r-links { flex: none; flex-wrap: nowrap; gap: 6px 12px; }
+#view-read .r-head .r-authors { min-width: 0; max-width: none; }
+#view-read .r-head .r-note { flex-basis: auto; min-width: 0; padding: 4px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-read .reading.pdfmode { column-gap: 10px; }
+#view-read .reading.pdfmode .cell.head { padding: 8px 14px 6px 18px; border-radius: 14px 14px 0 0; }
+#view-read .reading.pdfmode .cell.right.head { padding-right: 18px; }
+#view-read .reading.pdfmode .cell.foot { padding-bottom: 8px; border-radius: 0 0 14px 14px; }
+#view-read .reading.pdfmode .r-pane.left { padding: 2px 10px 2px 12px; }
+#view-read .reading.pdfmode .r-pane.right { padding: 0 20px 12px; }
+@media (max-width: 1100px) {
+  #view-read .toolbar { flex-wrap: wrap; }
+  #view-read .r-head { order: 3; flex-basis: 100%; }
+}
+@media (max-width: 860px) {
+  body[data-view="read"] main { padding: 8px 10px 24px; }
+}
+
 /* ---------- v0.6：论文库总览（分级、状态、会议期刊、标签、笔记） */
 :root {
   --g-deep: #C23B66; --g-skim: #E39A3B; --g-archive: #8FA3B5; --g-none: #D9CDD1;
@@ -508,8 +539,8 @@ textarea.tr-gloss { min-height: 70px; padding: 8px 12px; }
 .venue { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 9px; border-radius: 7px; font-size: 12px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 1px solid transparent; }
 .venue svg { flex: none; }
 .venue .vn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.r-head .r-libctl { order: 3; flex: 1 1 100%; padding-top: 10px; border-top: 1px dashed var(--line); }
-#r-hint { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-read .r-head .r-libctl { flex: none; flex-wrap: nowrap; gap: 6px; }
+#view-read .r-head .r-libctl .lib-tags { flex-wrap: nowrap; }
 .venue.v-conf { background: var(--v-conf-bg); color: var(--v-conf); }
 .venue.v-journal { background: var(--v-jour-bg); color: var(--v-jour); }
 .venue.v-other { background: var(--v-oth-bg); color: var(--v-oth); }
@@ -617,3 +648,28 @@ a.axid:hover { background: var(--pink-1); color: var(--accent-ink); }
   .lib-line .c-venue, .lib-line .c-ax, .lib-line .c-st, .lib-head > span:not(:nth-child(2)) { display: none; }
   .lib-list { grid-template-columns: 1fr; }
 }
+
+/* v0.6 × v0.5.4：论文库在铺满模式下的宽度、阅读工具栏里的分级控件 */
+body[data-view="read"] #r-lib { width: 100%; max-width: 1480px; margin: 0 auto; padding-bottom: 32px; }
+#view-read .toolbar .r-libbtn, #view-read .toolbar .r-back { line-height: 30px; }
+#view-read .lib-panel { top: calc(var(--topbar-h, 52px) + 48px); }
+#view-read .r-head .gpick button { padding: 3px 8px; }
+#view-read .r-head .gpick button .g-dot { display: none; }
+#view-read .r-head .spick { min-height: 26px; }
+#view-read .r-head .lib-tags { display: none; }
+@media (max-width: 1300px) { #view-read .r-head .r-authors { display: none; } }
+#view-read .toolbar > .r-libbtn, #view-read .toolbar > .r-back, #view-read .toolbar > .seg { flex: none; }
+#view-read .toolbar .seg button { white-space: nowrap; }
+#view-read .toolbar-right { flex: none; flex-wrap: nowrap; }
+#view-read .r-head { overflow: hidden; }
+#view-read .r-head .r-meta > .muted.small { white-space: nowrap; }
+#view-read .r-head .r-links .chip { white-space: nowrap; }
+@media (max-width: 1500px) {
+  #view-read .r-head .r-meta > .muted.small:not(.r-authors) { display: none; }
+  #view-read .r-head .r-links .chip-warn { max-width: 150px; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
+  #view-read .toolbar .doc-pick select { max-width: 180px; }
+}
+#view-read .r-head .r-libctl { flex: none; }
+#view-read .r-head .r-meta { flex: 0 1 auto; overflow: hidden; }
+#view-read .r-head .r-links { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+#view-read .r-head .r-links > a:not(.chip) { flex: none; }
