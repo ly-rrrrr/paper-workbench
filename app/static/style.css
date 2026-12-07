@@ -479,3 +479,18 @@ body[data-view="read"] #r-compare:not(.pdfmode) { width: 100%; max-width: 1360px
 @media (max-width: 860px) {
   body[data-view="read"] main { padding: 8px 10px 24px; }
 }
+
+/* v0.5.5：左栏 PDF 可切换“拖动 / 选文字” */
+.r-tool { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); overflow: hidden; }
+.r-tool button { border: 0; background: none; font: inherit; font-size: 12.5px; height: 30px; padding: 0 12px; color: var(--muted-2); cursor: pointer; }
+.r-tool button + button { border-left: 1px solid var(--line); }
+.r-tool button[aria-pressed="true"] { background: var(--pink-1); color: var(--accent-ink); font-weight: 600; }
+.r-tool button:hover { background: var(--pink-0); }
+.r-tl { position: absolute; inset: 0; z-index: 2; overflow: hidden; line-height: 1; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; pointer-events: none; user-select: none; }
+.r-tl span, .r-tl br { color: transparent; position: absolute; white-space: pre; transform-origin: 0% 0%; }
+.r-tl span.markedContent { top: 0; height: 0; }
+.r-tl .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: -1; cursor: default; user-select: none; }
+.reading.tool-text .r-tl { pointer-events: auto; user-select: text; }
+.reading.tool-text .r-tl span { cursor: text; }
+.reading.tool-text .r-tl ::selection { background: rgba(194, 59, 102, .28); }
+.reading.pdfmode:not(.tool-text) .r-pane.left { user-select: none; }

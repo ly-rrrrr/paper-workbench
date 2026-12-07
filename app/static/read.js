@@ -714,10 +714,10 @@
       (byPage[pg] || byPage[n - 1]).push(p);
     });
     var h = [];
-    h.push('<div class="cell left head"><h2>原文 PDF</h2><div class="r-zoom" role="group" aria-label="缩放">' +
+    h.push('<div class="cell left head"><h2>原文 PDF</h2><div class="r-headr">' + toolHtml() + '<div class="r-zoom" role="group" aria-label="缩放">' +
       '<button type="button" data-z="out" title="缩小（Ctrl + 滚轮也可以）" aria-label="缩小">−</button>' +
       '<button type="button" data-z="fit" class="r-zv" title="恢复为适合宽度">' + Math.round(zoom() * 100) + '%</button>' +
-      '<button type="button" data-z="in" title="放大（Ctrl + 滚轮也可以）" aria-label="放大">+</button></div></div>');
+      '<button type="button" data-z="in" title="放大（Ctrl + 滚轮也可以）" aria-label="放大">+</button></div></div></div>');
     h.push('<div class="cell right head"><h2>译文 · ' + esc(lang()) + '</h2><div class="r-headr"><span class="legend">' +
       '<span><i class="sw sw-hl"></i>对应</span><span><i class="sw sw-sel"></i>选中</span><span><i class="sw sw-manual"></i>改过</span></span>' +
       '<div class="menu-wrap"><button type="button" class="btn btn-sm r-ty-btn" data-ty="toggle" aria-haspopup="dialog" title="调整译文的字号、字体和间距">Aa 排版</button>' +
@@ -727,7 +727,7 @@
     for (var k = 0; k < n; k++) {
       var sz = sizes[k] || sizes[0] || [612, 792];
       L.push('<div class="r-pl" data-page="' + k + '"><div class="r-pagebox" data-page="' + k + '" style="aspect-ratio:' + sz[0] + '/' + sz[1] + '">' +
-        '<canvas></canvas><div class="r-boxes"></div><span class="r-pno">' + (k + 1) + ' / ' + n + '</span></div></div>');
+        '<canvas></canvas><div class="r-boxes"></div><div class="r-tl"></div><span class="r-pno">' + (k + 1) + ' / ' + n + '</span></div></div>');
       Rt.push('<div class="r-pr" data-page="' + k + '"><div class="r-pr-no">第 ' + (k + 1) + ' 页</div>' +
         (byPage[k].length ? byPage[k].map(cellsHtml).join('') : '<p class="muted small r-empty-page">这一页没有需要翻译的正文。</p>') + '</div>');
     }
@@ -735,6 +735,7 @@
     h.push('<div class="r-pane right" id="r-rpane">' + Rt.join('') + '</div>');
     h.push('<div class="cell left foot"></div><div class="cell right foot"></div>');
     var c = $('#r-compare');
+    c.classList.toggle('tool-text', tool() === 'text');
     var keep = PDF.shown === R.doc.id && $('#r-lpane') ? { l: $('#r-lpane').scrollTop, r: $('#r-rpane').scrollTop } : null;
     PDF.shown = R.doc.id;
     c.className = 'compare reading pdfmode ' + (R.mode === 'sent' ? 'mode-sent' : 'mode-para');
@@ -750,6 +751,22 @@
 
   // ---- 左栏缩放
   var ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+  // 左栏 PDF 的鼠标模式：拖动画面（默认）或选择文字；双击空白处切换
+  function tool() { return store.get('rtool') === 'text' ? 'text' : 'pan'; }
+  function toolHtml() {
+    var t = tool();
+    return '<div class="r-tool" role="group" aria-label="鼠标模式" title="双击 PDF 空白处也能切换">' +
+      '<button type="button" data-tool="pan" aria-pressed="' + (t === 'pan') + '">拖动</button>' +
+      '<button type="button" data-tool="text" aria-pressed="' + (t === 'text') + '">选文字</button></div>';
+  }
+  function setTool(t, announce) {
+    store.set('rtool', t);
+    var c = $('#r-compare');
+    if (c) c.classList.toggle('tool-text', t === 'text');
+    $$('#r-compare [data-tool]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.tool === t)); });
+    if (t === 'pan') { var s = window.getSelection(); if (s) s.removeAllRanges(); }
+    if (announce) toast(t === 'text' ? '已切到“选文字”：在 PDF 上拖选就能复制。双击空白处切回拖动。' : '已切到“拖动”：按住鼠标拖动画面。双击空白处切回选文字。');
+  }
   function zoom() { var z = parseFloat(store.get('rzoom')); return z >= 0.5 && z <= 3 ? z : 1; }
   // 100% = 整页正好放满左栏。超过它页面会超出左栏，先问一下
   function askZoom(target) {
@@ -879,7 +896,7 @@
         if (en.isIntersecting) { drawPage(en.target); return; }
         // 离得很远的页面先把画布清掉，省内存；滚回来会重画
         var cv = en.target.querySelector('canvas');
-        if (cv && cv.width) { cv.width = 0; cv.height = 0; en.target.dataset.drawn = ''; }
+        if (cv && cv.width) { cv.width = 0; cv.height = 0; en.target.dataset.drawn = ''; var tl = en.target.querySelector('.r-tl'); if (tl) tl.innerHTML = ''; }
       });
     }, { root: scrollable ? lp : null, rootMargin: '800px 0px' });
     $$('.r-pagebox', c).forEach(function (b) { PDF.observer.observe(b); });
@@ -899,7 +916,16 @@
         var vp = pg.getViewport({ scale: w / vp1.width * dpr });
         var cv = box.querySelector('canvas');
         cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
-        return pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+        return pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise.then(function () {
+          return pg.getTextContent();
+        }).then(function (tc) {
+          // 透明文字层：切到“选文字”时可以拖选、复制原文
+          var tl = box.querySelector('.r-tl'), scale = w / vp1.width;
+          if (!tl || !window.pdfjsLib || !pdfjsLib.renderTextLayer) return;
+          tl.innerHTML = '';
+          tl.style.setProperty('--scale-factor', scale);
+          return pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: pg.getViewport({ scale: scale }), textDivs: [] }).promise;
+        });
       });
     }).catch(function () { box.dataset.drawn = ''; });
   }
@@ -1200,8 +1226,10 @@
     // 页面比左栏宽时：按住鼠标拖动来左右（和上下）移动
     var pan = null;
     c.addEventListener('mousedown', function (e) {
-      var lp = e.button === 0 && isPdf() && e.target.closest('.r-pane.left');
-      if (!lp || lp.scrollWidth <= lp.clientWidth + 1) return;
+      var lp = e.button === 0 && isPdf() && tool() === 'pan' && e.target.closest('.r-pane.left');
+      if (!lp || (lp.scrollWidth <= lp.clientWidth + 1 && lp.scrollHeight <= lp.clientHeight + 1)) return;
+      if (e.target.closest('button, a, input, select, .r-zask')) return;
+      e.preventDefault();   // 拖动模式下不选中文字
       pan = { lp: lp, x: e.clientX, y: e.clientY, sl: lp.scrollLeft, st: lp.scrollTop, moved: false };
     });
     window.addEventListener('mousemove', function (e) {
@@ -1224,12 +1252,26 @@
       var h = pdfHit(e);
       setHl(h ? h.key : null);
       var lp = $('#r-lpane');
-      e.target.closest('.r-pagebox').style.cursor = h ? 'pointer' : (lp && lp.scrollWidth > lp.clientWidth + 1 ? 'grab' : '');
+      e.target.closest('.r-pagebox').style.cursor = h ? 'pointer' : tool() === 'text' ? 'text' : (lp && lp.scrollWidth > lp.clientWidth + 1 ? 'grab' : '');
     });
     c.addEventListener('click', function (e) {
       if (!isPdf() || !e.target.closest('.r-pagebox') || PDF.panned) return;
+      var ws = window.getSelection();
+      if (ws && !ws.isCollapsed && String(ws).trim()) return;   // 刚拖选了文字，不算单击
       var h = pdfHit(e);
       if (h) setPin(h.key, 'pdf');
+    });
+    c.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-tool]');
+      if (b) setTool(b.dataset.tool, false);
+    });
+    // 双击 PDF 空白处：在“拖动”和“选文字”之间切换（双击句子、文字不切换）
+    c.addEventListener('dblclick', function (e) {
+      if (!isPdf() || !e.target.closest('.r-pane.left')) return;
+      if (e.target.closest('.r-pagebox') && pdfHit(e)) return;
+      if (e.target.closest('.r-tl span')) return;
+      var s = window.getSelection(); if (s) s.removeAllRanges();
+      setTool(tool() === 'pan' ? 'text' : 'pan', true);
     });
     c.addEventListener('mouseover', function (e) { if (!e.target.closest('.r-pagebox')) setHl(hlTarget(e.target)); });
     c.addEventListener('mouseleave', function () { setHl(null); });
