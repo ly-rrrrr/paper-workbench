@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reading  # noqa: E402  论文阅读模式：arXiv 抓取与翻译
 import chatgpt_auth  # noqa: E402  用 ChatGPT 账号登录，翻译用订阅额度
 import review  # noqa: E402  审阅批注模式：中英 PDF 对照、批注、审阅包
+import guest  # noqa: E402  把审阅界面共享给老师：带口令的访客入口 + Cloudflare 临时隧道
 
 VERSION = "0.6.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1121,7 +1122,7 @@ class Handler(BaseHTTPRequestHandler):
                     con.close()
             if result is not None:
                 self.send_json(result)
-        except (ApiError, review.ReviewError) as e:
+        except (ApiError, review.ReviewError, guest.GuestError) as e:
             self.send_json({"error": e.msg}, e.status)
         except Exception as e:  # noqa
             import traceback
@@ -1182,6 +1183,8 @@ class Handler(BaseHTTPRequestHandler):
     def net_route(self, method, parts):
         if parts and parts[0] == "chatgpt":
             return chatgpt_route(method, parts[1:])
+        if parts and parts[0] == "guest":
+            return guest.route(method, parts, self.read_body)
         if method != "POST":
             return None
         if parts == ["arxiv"]:
@@ -1333,6 +1336,7 @@ def main():
     PDF_DIR = os.path.join(os.path.dirname(DB_PATH), "pdfs")
     chatgpt_auth.set_data_dir(os.path.dirname(DB_PATH))
     init_db()
+    guest.CTX.update(connect=connect, db_lock=_db_lock, pdf_dir=PDF_DIR, static_dir=STATIC_DIR, mime=MIME)
     httpd = find_server(args.host, args.port)
     url = "http://%s:%d/" % (args.host, httpd.server_address[1])
     try:
@@ -1349,6 +1353,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        guest.stop()
         httpd.server_close()
 
 

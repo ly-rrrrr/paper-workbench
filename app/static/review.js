@@ -4,6 +4,7 @@
 (function () {
   'use strict';
   var PW = window.PW;
+  var G = window.PW_GUEST || null;          // 老师通过共享链接打开时（guest.js）
   var esc = PW.esc, api = PW.api, toast = PW.toast, store = PW.store;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -71,7 +72,7 @@
   var docCache = {};
   function openPdf(key) {
     if (docCache[key]) return docCache[key];
-    var p = pdfjs().getDocument({ url: '/api/pdf/' + encodeURIComponent(key), standardFontDataUrl: 'vendor/pdfjs/standard_fonts/' }).promise;
+    var p = pdfjs().getDocument({ url: (PW.base || '') + '/api/pdf/' + encodeURIComponent(key), standardFontDataUrl: 'vendor/pdfjs/standard_fonts/' }).promise;
     docCache[key] = p;
     p.catch(function () { delete docCache[key]; });
     return p;
@@ -148,6 +149,10 @@
     $('#rv-pack-wrap').hidden = !has;
     $('#rv-side-btn').hidden = !has;
     $('#rv-share-btn').hidden = !has;
+    if (G) {
+      $('#rv-pack-wrap').hidden = true; $('#rv-share-btn').hidden = true; $('#rv-pick').hidden = true;
+      $('#rv-more').parentElement.hidden = true;
+    }
     $('#rv-side-btn').setAttribute('aria-pressed', String(RV.side));
     $$('#rv-more-menu [data-need]').forEach(function (a) { a.hidden = !has; });
     $('#rv-select').innerHTML = RV.list.map(function (r) {
@@ -442,6 +447,7 @@
   function saveDraft() {
     var d = RV.draft, b = $('.rv-bubble');
     if (!d || !b) return;
+    if (G && !G.name) { G.askName(saveDraft); return; }
     var kind = ($('[data-k][aria-pressed="true"]', b) || {}).dataset;
     var body = { round_id: RV.rev.round.id, side: d.side, page: d.page, quote: d.quote, prefix: d.prefix, suffix: d.suffix,
       rects: d.rects, seg_ids: d.seg_ids, kind: kind ? kind.k : 'other', note: $('.rv-note-in', b).value };
@@ -481,6 +487,17 @@
     var f = RV.focus && $('.rv-card[data-aid="' + RV.focus + '"]', host);
     if (f) f.scrollIntoView({ block: 'nearest' });
   }
+  // 老师看到的、别人（作者或其他老师）写的批注：只读
+  function guestCardHtml(a) {
+    var r = (a.rects || [])[0];
+    var where = SIDE_NAME[a.side] + (r ? ' · 第 ' + (r[0] + 1) + ' 页' : '');
+    var st = a.status === 'open' ? '' : '<span class="rv-st">' + STATUS_NAME[a.status] + '</span>';
+    return '<div class="rv-card s-' + a.status + (a.author ? ' by-other' : ' by-author') + (a.id === RV.focus ? ' focus' : '') + '" data-aid="' + a.id + '" tabindex="0">' +
+      '<div class="rv-card-head"><b class="rv-no">A' + a.no + '</b><span class="rv-by">' + esc(a.author || '作者') + '</span>' +
+      '<span class="rv-kind-tag k-' + a.kind + '">' + (KIND_NAME[a.kind] || '其他') + '</span>' + st + '<span class="rv-where">' + where + '</span></div>' +
+      '<blockquote class="rv-quote">' + esc(a.quote) + '</blockquote>' +
+      '<div class="rv-note ro">' + (a.note ? esc(a.note) : '<span class="muted">（没写说明）</span>') + '</div></div>';
+  }
   function carryHtml(a) {
     if (!a.carry) return '';
     var lbl = { same: '上一轮带过来 · 原句没变', changed: '上一轮带过来 · 原句已改', lost: '上一轮带过来 · 找不到原句' }[a.carry];
@@ -493,14 +510,16 @@
     }
     return h;
   }
+  function mine(a) { return !G || (a.author || '') === G.name; }
   function cardHtml(a) {
+    if (G && !mine(a)) return guestCardHtml(a);
     var r = (a.rects || [])[0];
     var where = SIDE_NAME[a.side] + (r ? ' · 第 ' + (r[0] + 1) + ' 页' : '');
     var hist = (a.history || []).length ? '<div class="rv-hist">' + a.history.map(function (h, i) {
       return '第 ' + h.round + ' 轮' + (i ? '复审未解决' : '提出');
     }).join(' → ') + ' → 本轮复审</div>' : '';
     return '<div class="rv-card s-' + a.status + (a.author ? ' by-other' : '') + (a.id === RV.focus ? ' focus' : '') + '" data-aid="' + a.id + '" tabindex="0">' +
-      '<div class="rv-card-head"><b class="rv-no">A' + a.no + '</b>' + (a.author ? '<span class="rv-by" title="' + esc(a.author) + ' 在分享页里写的">' + esc(a.author) + '</span>' : '') +
+      '<div class="rv-card-head"><b class="rv-no">A' + a.no + '</b>' + (a.author ? '<span class="rv-by" title="' + esc(a.author) + ' 写的">' + esc(a.author) + '</span>' : '') +
       '<select class="rv-kind-sel k-' + a.kind + '" data-act="kind" aria-label="批注类型">' + KINDS.map(function (k) {
         return '<option value="' + k[0] + '"' + (k[0] === a.kind ? ' selected' : '') + '>' + k[1] + '</option>';
       }).join('') + '</select><span class="rv-where">' + where + '</span>' +
@@ -508,9 +527,9 @@
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button></div>' +
       '<blockquote class="rv-quote">' + esc(a.quote) + '</blockquote>' + carryHtml(a) +
       '<div class="rv-note" data-act="note" title="点击修改">' + (a.note ? esc(a.note) : '<span class="muted">点这里写批注说明…</span>') + '</div>' + hist +
-      '<div class="rv-status" role="group" aria-label="状态">' + STATUS.map(function (s) {
+      (G ? '' : '<div class="rv-status" role="group" aria-label="状态">' + STATUS.map(function (s) {
         return '<button type="button" data-act="status" data-s="' + s[0] + '" aria-pressed="' + (s[0] === a.status) + '">' + s[1] + '</button>';
-      }).join('') + '</div></div>';
+      }).join('') + '</div>') + '</div>';
   }
   function patchAnno(a, body) {
     return api('annotations/' + a.id, { method: 'POST', body: body }).then(function (n) {
@@ -546,6 +565,28 @@
       if (e.key === 'Escape') { e.preventDefault(); renderList(); }
     });
   }
+
+  // ---- 自动刷新批注：共享给老师时，两边都能很快看到对方新写的批注
+  var SYNC = { sig: '', busy: false };
+  function annoSig(list) { return JSON.stringify((list || []).map(function (a) { return [a.id, a.note, a.kind, a.status, a.author, a.rects]; })); }
+  function syncAnnos() {
+    if (SYNC.busy || !RV.rev || document.hidden) return;
+    if (document.body.dataset.view !== 'review') return;
+    if ($('.rv-bubble') || $('#rv-list textarea') || (window.getSelection() && !window.getSelection().isCollapsed)) return;
+    SYNC.busy = true;
+    var id = RV.rev.id, n = RV.rev.round.n;
+    api('reviews/' + id + '?round=' + n).then(function (d) {
+      if (!RV.rev || RV.rev.id !== id || RV.rev.round.n !== n) return;
+      if (annoSig(d.annotations) === annoSig(RV.rev.annotations)) return;
+      var known = {}; RV.rev.annotations.forEach(function (a) { known[a.id] = 1; });
+      var fresh = d.annotations.filter(function (a) { return !known[a.id] && a.author && (!G || a.author !== G.name); });
+      RV.rev.annotations = d.annotations;
+      RV.rev.rounds = d.rounds;
+      indexAnnos(); paintAnnos(); renderList(); renderCounter();
+      if (fresh.length) toast(fresh[0].author + ' 新写了 ' + fresh.length + ' 条批注。');
+    }).catch(function () { /* 下次再试 */ }).then(function () { SYNC.busy = false; });
+  }
+  setInterval(syncAnnos, 6000);
 
   // ------------------------------------------------------------------ 审阅包
   function getPack(all) {
@@ -603,8 +644,70 @@
     $('#rvs-letter').value = store.get('rvsletter') || '';
     $$('[data-share]', m).forEach(function (b) { b.hidden = false; b.disabled = false; });
     m.hidden = false;
+    $('#rv-live-box').innerHTML = '<span class="rv-live-state">读取中…</span>';
+    liveLoad();
   }
-  function closeShare() { if (!SHARE.busy) $('#rv-share').hidden = true; }
+  function closeShare() { if (!SHARE.busy) { $('#rv-share').hidden = true; clearTimeout(LIVE.timer); } }
+
+  // ---- 在线共享：带口令的访客入口 + Cloudflare 临时隧道（服务端见 app/guest.py）
+  var LIVE = { st: null, timer: null, busy: false };
+  function liveLoad() {
+    clearTimeout(LIVE.timer);
+    return api('guest').then(function (st) {
+      LIVE.st = st; renderLive();
+      if (!$('#rv-share').hidden && st.on && st.tunnel === 'starting') LIVE.timer = setTimeout(liveLoad, 1500);
+    }).catch(function (e) { $('#rv-live-box').innerHTML = '<p class="form-error">' + esc(e.message) + '</p>'; });
+  }
+  function liveDo(path, body) {
+    if (LIVE.busy) return;
+    LIVE.busy = true;
+    api('guest/' + path, { method: 'POST', body: body || {} }).then(function (st) {
+      LIVE.st = st; renderLive();
+      if (st.on && st.tunnel === 'starting') LIVE.timer = setTimeout(liveLoad, 1200);
+    }).catch(function (e) { toast(e.message, { err: true }); }).then(function () { LIVE.busy = false; });
+  }
+  var INSTALL_HELP = '<div class="rv-live-help">还没装 <b>cloudflared</b>（Cloudflare 免费的临时隧道，不用注册账号）。装一次就行：<br>' +
+    'Windows：按 Win+R 输入 <code>cmd</code> 回车，运行 <code>winget install --id Cloudflare.cloudflared</code><br>' +
+    'macOS：<code>brew install cloudflared</code><br>装好后<b>关掉工作台的启动窗口再重新打开</b>，回到这里点「重新连接」。</div>';
+  function renderLive() {
+    var box = $('#rv-live-box'), st = LIVE.st;
+    if (!box || !st || !RV.rev) return;
+    var h = '';
+    if (!st.on) {
+      h = '<div class="rv-live-row"><span class="rv-live-state">未开启</span><span style="flex:1"></span>' +
+        '<button type="button" class="btn btn-primary" data-live="start">开启在线共享</button></div>' + (st.cloudflared ? '' : INSTALL_HELP);
+    } else {
+      var other = st.review_id !== RV.rev.id;
+      var other_t = other ? ((RV.list.filter(function (r) { return r.id === st.review_id; })[0] || {}).title || '另一份审阅') : '';
+      var state = { on: ['on', '已开启，老师可以通过下面的链接进来'], starting: ['', '正在连接 Cloudflare…（通常几秒钟）'],
+        missing: ['err', '访客入口已开，但没找到 cloudflared，所以还没有外网链接'], error: ['err', st.tunnel_msg || '外网连接失败'],
+        off: ['err', '外网连接没开'] }[st.tunnel] || ['', ''];
+      h = '<div class="rv-live-row"><span class="rv-live-state ' + state[0] + '">' + esc(state[1]) + '</span></div>';
+      if (other) h += '<div class="rv-live-row"><span class="small">现在共享的是「' + esc(other_t) + '」。</span><button type="button" class="btn btn-sm" data-live="switch">改为共享这一份</button></div>';
+      if (st.public_url) {
+        h += '<div class="rv-live-row"><input class="rv-live-url" id="rv-live-url" readonly value="' + esc(st.public_url) + '">' +
+          '<button type="button" class="btn btn-primary" data-live="copy">复制链接</button></div>' +
+          '<p class="small muted" style="margin:0">把链接发给老师即可（微信、邮件都行）。链接里带一串随机口令，只有拿到完整链接的人能打开。每次重新开启都会换一个新链接。</p>';
+      }
+      if (st.tunnel === 'missing') h += INSTALL_HELP;
+      if (st.tunnel === 'missing' || st.tunnel === 'error' || st.tunnel === 'off') {
+        h += '<p class="small muted" style="margin:0">如果你用别的内网穿透工具（比如 cpolar、frp），把它指向本机端口 <b>' + st.port + '</b>，链接路径是 <code>' + esc((st.local_url || '').replace(/^http:\/\/127\.0\.0\.1:\d+/, '')) + '</code>。</p>';
+      }
+      h += '<div class="rv-live-row"><span style="flex:1"></span>' +
+        (st.tunnel !== 'on' && st.tunnel !== 'starting' ? '<button type="button" class="btn" data-live="retry">重新连接</button>' : '') +
+        (st.local_url ? '<a class="btn" href="' + esc(st.local_url) + '" target="_blank" rel="noopener" title="在本机用访客身份打开，看看老师看到的样子">预览老师看到的</a>' : '') +
+        '<button type="button" class="btn" data-live="stop">关闭共享</button></div>';
+    }
+    box.innerHTML = h;
+  }
+  function liveClick(e) {
+    var b = e.target.closest('[data-live]');
+    if (!b) return;
+    var k = b.dataset.live;
+    if (k === 'start' || k === 'switch' || k === 'retry') liveDo('start', { review_id: RV.rev.id });
+    if (k === 'stop') liveDo('stop');
+    if (k === 'copy') copyText($('#rv-live-url').value, '链接已复制，发给老师就行。');
+  }
   function sharePageImage(doc, n, width) {
     return doc.getPage(n).then(function (pg) {
       var base = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: width / base.width });
@@ -996,6 +1099,7 @@
     $$('[data-close]', sh).forEach(function (b) { b.addEventListener('click', closeShare); });
     $$('[data-share]', sh).forEach(function (b) { b.addEventListener('click', function () { runShare(b.dataset.share); }); });
     $('#rv-share-btn').addEventListener('click', openShare);
+    $('#rv-live-box').addEventListener('click', liveClick);
     var prev = $('#rv-preview');
     $$('[data-close]', prev).forEach(function (b) { b.addEventListener('click', function () { prev.hidden = true; }); });
     $('[data-pack]', prev).addEventListener('click', function () { copyText($('#rv-preview-text').value, '审阅包已复制。'); });

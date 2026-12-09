@@ -817,6 +817,28 @@ body[data-view="review"] main { max-width: none; padding: 8px 14px 0; }
 .rv-fb-file { min-height: 0; }
 .rv-fb-text { font: 12px/1.4 ui-monospace, Consolas, monospace; height: 96px; resize: vertical; flex: none; }
 
+/* ---------- 审阅：在线共享给老师 */
+.rv-live { display: flex; flex-direction: column; gap: 8px; }
+.rv-live h3 { margin: 4px 0 0; font-size: 15px; }
+.rv-live-box { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--card-line); }
+.rv-live-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rv-live-url { flex: 1 1 260px; font: 13px/1.4 ui-monospace, Consolas, monospace; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); min-width: 0; }
+.rv-live-state { font-size: 13px; color: var(--muted-2); }
+.rv-live-state.on { color: var(--green); font-weight: 600; }
+.rv-live-state.err { color: #B3261E; }
+.rv-live-help { font-size: 13px; line-height: 1.7; color: var(--ink-2); background: var(--warn-bg); border-radius: 10px; padding: 10px 12px; }
+.rv-live-help code { background: rgba(255,255,255,.7); padding: 1px 6px; border-radius: 6px; user-select: all; }
+.rv-offline { border-top: 1px solid var(--line); padding-top: 10px; }
+.rv-offline summary { cursor: pointer; color: var(--accent-ink); font-size: 13.5px; }
+.rv-offline[open] summary { margin-bottom: 8px; }
+/* 访客（老师）打开时 */
+body.guest .rv-kind-tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--chip); color: var(--muted-2); }
+body.guest .rv-st { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--green-bg); color: var(--green); }
+body.guest .rv-note.ro { cursor: default; }
+.rv-card.by-author .rv-by { background: var(--pink-1); color: var(--accent-ink); }
+.g-name-card { max-width: 440px; }
+body.guest .status-chips .chip { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
+
 /* ---------- 审阅：分享给老师 */
 .rv-share-card { max-width: 560px; }
 .rv-share-form { display: flex; flex-direction: column; gap: 12px; margin: 8px 0 4px; }

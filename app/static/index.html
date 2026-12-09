@@ -348,7 +348,7 @@
       <span class="counter" id="rv-counter"></span>
       <div class="toolbar-right">
         <button type="button" class="btn" id="rv-side-btn" aria-pressed="true" hidden>批注列表</button>
-        <button type="button" class="btn" id="rv-share-btn" hidden title="导出成一个只读网页，发给老师或生成链接">分享给老师</button>
+        <button type="button" class="btn" id="rv-share-btn" hidden title="生成一个链接，老师直接在这个界面里看稿、写批注">共享给老师</button>
         <div class="menu-wrap" id="rv-pack-wrap" hidden>
           <button type="button" class="btn btn-primary" id="rv-pack-btn" aria-haspopup="menu" aria-expanded="false">导出审阅包</button>
           <div class="menu" id="rv-pack-menu" role="menu" hidden>
@@ -426,12 +426,19 @@
 <div class="modal" id="rv-share" hidden>
   <div class="modal-card rv-share-card" role="dialog" aria-modal="true" aria-labelledby="rv-share-title">
     <div class="modal-head">
-      <h2 id="rv-share-title">分享给老师</h2>
+      <h2 id="rv-share-title">共享给老师审阅</h2>
       <button type="button" class="icon-btn" data-close aria-label="关闭">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
     </div>
-    <p class="small muted">把这一轮的 PDF 和批注打包成<b>一个网页（.html）</b>：老师用浏览器打开就能看你的批注，也能<b>直接在稿子上写批注、回复你的批注</b>，写完点「交回批注」生成一个小文件发回给你，再用「审阅 ▾ → 导入老师交回的批注」导进来。老师不用装任何东西，也不需要账号。</p>
+    <section class="rv-live" id="rv-live">
+      <h3>在线共享：老师直接用这个审阅界面</h3>
+      <p class="small muted">生成一个外网链接，老师打开就是和你一样的审阅界面：原版 PDF、中英逐句对应、拖选文字写批注。老师的批注直接存进你的工作台，几秒内你这边就能看到，你的批注老师那边也能看到。老师只能看这一份审阅、只能写批注，看不到你的设置和其他论文。<b>你的电脑和工作台需要一直开着</b>，关掉后链接就失效。</p>
+      <div class="rv-live-box" id="rv-live-box"></div>
+    </section>
+    <details class="rv-offline">
+      <summary>电脑不能一直开着？导出成离线网页发给老师</summary>
+      <p class="small muted">把这一轮打包成<b>一个 .html 文件</b>：PDF 每页变成图片，老师能看你的批注，也能在稿子上写批注，写完点「交回批注」生成小文件发回给你，再用「审阅 ▾ → 导入老师交回的批注」导进来。没有原版 PDF 的中英逐句联动。</p>
     <div class="rv-share-form" id="rv-share-form">
       <fieldset class="rv-share-row">
         <legend>包含哪些批注</legend>
@@ -454,9 +461,12 @@
     <div class="rv-share-done" id="rv-share-done" hidden></div>
     <p class="form-error" id="rv-share-err" hidden></p>
     <div class="modal-actions">
-      <button type="button" class="btn" data-close>关闭</button>
       <button type="button" class="btn" data-share="download">下载 .html</button>
-      <button type="button" class="btn btn-primary" data-share="save">保存到 exports 文件夹</button>
+      <button type="button" class="btn" data-share="save">保存到 exports 文件夹</button>
+    </div>
+    </details>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close>关闭</button>
     </div>
   </div>
 </div>
