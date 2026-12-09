@@ -367,6 +367,7 @@
             <a role="menuitem" data-rv="new">新建审阅…</a>
             <span class="menu-lbl">这份审阅</span>
             <a role="menuitem" data-rv="round" data-need>开始新一轮（重新编译后）…</a>
+            <a role="menuitem" data-rv="feedback" data-need>导入老师交回的批注…</a>
             <a role="menuitem" data-rv="rename" data-need>重命名</a>
             <a role="menuitem" data-rv="delete" data-need class="danger">删除这份审阅</a>
           </div>
@@ -430,7 +431,7 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
     </div>
-    <p class="small muted">把这一轮的 PDF 和批注打包成<b>一个只读网页（.html）</b>：老师用浏览器打开就能翻页、看高亮、点批注跳到原文，不用装任何东西。</p>
+    <p class="small muted">把这一轮的 PDF 和批注打包成<b>一个网页（.html）</b>：老师用浏览器打开就能看你的批注，也能<b>直接在稿子上写批注、回复你的批注</b>，写完点「交回批注」生成一个小文件发回给你，再用「审阅 ▾ → 导入老师交回的批注」导进来。老师不用装任何东西，也不需要账号。</p>
     <div class="rv-share-form" id="rv-share-form">
       <fieldset class="rv-share-row">
         <legend>包含哪些批注</legend>
@@ -456,6 +457,31 @@
       <button type="button" class="btn" data-close>关闭</button>
       <button type="button" class="btn" data-share="download">下载 .html</button>
       <button type="button" class="btn btn-primary" data-share="save">保存到 exports 文件夹</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导入老师交回的批注 -->
+<div class="modal" id="rv-fb" hidden>
+  <div class="modal-card rv-share-card" role="dialog" aria-modal="true" aria-labelledby="rv-fb-title">
+    <div class="modal-head">
+      <h2 id="rv-fb-title">导入老师交回的批注</h2>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <p class="small muted">老师在你分享的网页里写完批注、点「交回批注」后，会发给你一个 .json 文件，或者一段复制出来的文字。导入后老师的批注会出现在对应那一轮里，用蓝色标出、写着老师的称呼；同一份重复导入只会更新，不会重复。</p>
+    <label class="rv-file rv-fb-file">
+      <span class="rv-file-k">选文件</span>
+      <span class="rv-file-v">点这里选择老师发回的 .json 文件</span>
+      <input type="file" id="rv-fb-file" accept=".json,application/json,text/plain">
+    </label>
+    <label class="small muted" for="rv-fb-text">或者把老师复制给你的整段文字粘贴到这里</label>
+    <textarea id="rv-fb-text" class="input rv-fb-text" rows="4" placeholder='{"format":"paper-workbench/review-feedback", …}'></textarea>
+    <p class="form-error" id="rv-fb-err" hidden></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close>取消</button>
+      <button type="button" class="btn btn-primary" id="rv-fb-go">导入粘贴的内容</button>
     </div>
   </div>
 </div>

@@ -272,7 +272,7 @@
   function paintAnnos() {
     clearBoxes('anno'); clearBoxes('anno-tw'); clearBoxes('anno-no');
     RV.rev.annotations.forEach(function (a) {
-      var st = ' s-' + a.status + (a.id === RV.focus ? ' focus' : '');
+      var st = ' s-' + a.status + (a.author ? ' by-other' : '') + (a.id === RV.focus ? ' focus' : '');
       (a.rects || []).forEach(function (r, i) {
         addBox(a.side, r, 'anno' + st, { 'data-aid': a.id });
         if (!i) {   // 编号标在页边，像 Word 的批注气泡，不挡正文
@@ -499,8 +499,8 @@
     var hist = (a.history || []).length ? '<div class="rv-hist">' + a.history.map(function (h, i) {
       return '第 ' + h.round + ' 轮' + (i ? '复审未解决' : '提出');
     }).join(' → ') + ' → 本轮复审</div>' : '';
-    return '<div class="rv-card s-' + a.status + (a.id === RV.focus ? ' focus' : '') + '" data-aid="' + a.id + '" tabindex="0">' +
-      '<div class="rv-card-head"><b class="rv-no">A' + a.no + '</b>' +
+    return '<div class="rv-card s-' + a.status + (a.author ? ' by-other' : '') + (a.id === RV.focus ? ' focus' : '') + '" data-aid="' + a.id + '" tabindex="0">' +
+      '<div class="rv-card-head"><b class="rv-no">A' + a.no + '</b>' + (a.author ? '<span class="rv-by" title="' + esc(a.author) + ' 在分享页里写的">' + esc(a.author) + '</span>' : '') +
       '<select class="rv-kind-sel k-' + a.kind + '" data-act="kind" aria-label="批注类型">' + KINDS.map(function (k) {
         return '<option value="' + k[0] + '"' + (k[0] === a.kind ? ' selected' : '') + '>' + k[1] + '</option>';
       }).join('') + '</select><span class="rv-where">' + where + '</span>' +
@@ -647,9 +647,9 @@
           return {
             no: a.no, side: a.side, other: other, rects: a.rects || [], twin: twin,
             kind_name: KIND_NAME[a.kind] || '其他', status: a.status, status_name: STATUS_NAME[a.status] || a.status,
-            quote: a.quote, note: a.note || '', section: sec,
+            quote: a.quote, note: a.note || '', section: sec, author: a.author || '', seg_ids: a.seg_ids || [],
             en: ss.map(function (s) { return s.en; }).filter(Boolean).join(' '),
-            zh: ss.map(function (s) { return s.zh; }).filter(Boolean).join(''),
+            zh: opts.zh ? ss.map(function (s) { return s.zh; }).filter(Boolean).join('') : '',
             history: (a.history || []).filter(function (h) { return h.note; }).map(function (h) { return { round: h.round, note: h.note }; })
           };
         });
@@ -657,10 +657,19 @@
       var key = function (a) { var r = (a.rects.length ? a.rects : a.twin)[0]; return r ? r[0] * 10 + r[2] : 1e9 + a.no; };
       annos.sort(function (x, y) { return key(x) - key(y) || x.no - y.no; });
       var d = new Date(), pad = function (x) { return (x < 10 ? '0' : '') + x; };
+      // 正文句子（带位置）：老师在分享页里单击一句或框选区域时，用来知道选中的是哪句
+      var segs = RV.rev.segs.filter(function (s) { return s.en || s.zh; }).map(function (s) {
+        var o = { id: s.id, s: s.section || '', en: s.en || '', zh: opts.zh ? (s.zh || '') : '' };
+        if ((s.en_rects || []).length) o.er = s.en_rects;
+        if (opts.zh && (s.zh_rects || []).length) o.zr = s.zh_rects;
+        return o;
+      });
       return {
         title: RV.rev.title, round: R.n, letter: (opts.letter || '').trim(),
         exported: d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()),
-        sides: out, annos: annos
+        stamp: d.getTime(),
+        source: { review_id: RV.rev.id, round_id: R.id },
+        sides: out, annos: annos, segs: segs
       };
     });
   }
@@ -721,6 +730,28 @@
       SHARE.busy = false;
       $$('[data-share]', m).forEach(function (b) { b.disabled = false; });
     });
+  }
+
+  // ---- 导入老师交回的批注（分享页里「交回批注」生成的 .json，或复制出来的文字）
+  function openFeedback() {
+    if (!RV.rev) return;
+    $('#rv-fb-text').value = '';
+    $('#rv-fb-err').hidden = true;
+    $('#rv-fb-file').value = '';
+    $('#rv-fb').hidden = false;
+  }
+  function importFeedback(text) {
+    var body;
+    try { body = JSON.parse(String(text || '').trim()); } catch (e) {
+      var err = $('#rv-fb-err'); err.textContent = '读不懂这段内容。请选老师发回的 .json 文件，或粘贴老师复制给你的整段文字。'; err.hidden = false; return;
+    }
+    var rid = RV.rev.id, src = (body && body.source) || {};
+    if (src.review_id && src.review_id !== rid && RV.list.some(function (r) { return r.id === src.review_id; })) rid = src.review_id;
+    api('reviews/' + rid + '/feedback', { method: 'POST', body: body }).then(function (d) {
+      $('#rv-fb').hidden = true;
+      toast('已导入' + d.reviewer + '的批注：新增 ' + d.added + ' 条' + (d.updated ? '，更新 ' + d.updated + ' 条' : '') + '（第 ' + d.round + ' 轮）。');
+      return loadReview(rid, d.round);
+    }).catch(function (e) { var err = $('#rv-fb-err'); err.textContent = e.message; err.hidden = false; });
   }
 
   // ------------------------------------------------------------------ 新建审阅 / 新一轮
@@ -812,6 +843,7 @@
         var k = rv.dataset.rv;
         if (k === 'new') openModal('new');
         else if (k === 'round') openModal('round');
+        else if (k === 'feedback') openFeedback();
         else if (k === 'go-latest') loadReview(RV.rev.id).catch(function (er) { toast(er.message, { err: true }); });
         else if (k === 'rename') {
           var name = window.prompt('新的标题', RV.rev.title);
@@ -953,6 +985,13 @@
       });
     });
     $('#rv-go').addEventListener('click', go);
+    var fb = $('#rv-fb');
+    $$('[data-close]', fb).forEach(function (b) { b.addEventListener('click', function () { fb.hidden = true; }); });
+    $('#rv-fb-file').addEventListener('change', function () {
+      var f = this.files && this.files[0];
+      if (f) f.text().then(importFeedback);
+    });
+    $('#rv-fb-go').addEventListener('click', function () { importFeedback($('#rv-fb-text').value); });
     var sh = $('#rv-share');
     $$('[data-close]', sh).forEach(function (b) { b.addEventListener('click', closeShare); });
     $$('[data-share]', sh).forEach(function (b) { b.addEventListener('click', function () { runShare(b.dataset.share); }); });

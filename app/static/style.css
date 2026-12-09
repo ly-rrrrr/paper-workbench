@@ -806,6 +806,17 @@ body[data-view="review"] main { max-width: none; padding: 8px 14px 0; }
   .rv-files { grid-template-columns: 1fr; }
 }
 
+/* ---------- 审阅：老师的批注（导入的） */
+.rv-by { font-size: 11.5px; font-weight: 600; color: #2E3A8C; background: #E6E9FB; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.rv-card.by-other { border-color: #CBD1F5; }
+.rv-card.by-other .rv-no { color: #4A5BC4; }
+.rv-box.anno.by-other { background: rgba(90, 110, 220, .16); border-bottom-color: rgba(70, 90, 200, .8); }
+.rv-box.anno.by-other.focus { background: rgba(90, 110, 220, .30); box-shadow: 0 0 0 1px rgba(70, 90, 200, .8); }
+.rv-box.anno-no.by-other { background: #4A5BC4; }
+.rv-box.anno-tw.by-other { border-color: rgba(70, 90, 200, .45); }
+.rv-fb-file { min-height: 0; }
+.rv-fb-text { font: 12px/1.4 ui-monospace, Consolas, monospace; height: 96px; resize: vertical; flex: none; }
+
 /* ---------- 审阅：分享给老师 */
 .rv-share-card { max-width: 560px; }
 .rv-share-form { display: flex; flex-direction: column; gap: 12px; margin: 8px 0 4px; }
