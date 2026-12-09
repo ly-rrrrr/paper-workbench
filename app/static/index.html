@@ -348,6 +348,7 @@
       <span class="counter" id="rv-counter"></span>
       <div class="toolbar-right">
         <button type="button" class="btn" id="rv-side-btn" aria-pressed="true" hidden>批注列表</button>
+        <button type="button" class="btn" id="rv-share-btn" hidden title="导出成一个只读网页，发给老师或生成链接">分享给老师</button>
         <div class="menu-wrap" id="rv-pack-wrap" hidden>
           <button type="button" class="btn btn-primary" id="rv-pack-btn" aria-haspopup="menu" aria-expanded="false">导出审阅包</button>
           <div class="menu" id="rv-pack-menu" role="menu" hidden>
@@ -416,6 +417,45 @@
     <div class="modal-actions">
       <button type="button" class="btn" data-close>取消</button>
       <button type="button" class="btn btn-primary" id="rv-go" disabled>开始审阅</button>
+    </div>
+  </div>
+</div>
+
+<!-- 分享给老师 -->
+<div class="modal" id="rv-share" hidden>
+  <div class="modal-card rv-share-card" role="dialog" aria-modal="true" aria-labelledby="rv-share-title">
+    <div class="modal-head">
+      <h2 id="rv-share-title">分享给老师</h2>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <p class="small muted">把这一轮的 PDF 和批注打包成<b>一个只读网页（.html）</b>：老师用浏览器打开就能翻页、看高亮、点批注跳到原文，不用装任何东西。</p>
+    <div class="rv-share-form" id="rv-share-form">
+      <fieldset class="rv-share-row">
+        <legend>包含哪些批注</legend>
+        <label><input type="radio" name="rvs-scope" value="all" checked> 本轮全部（已解决的也带上，标成绿色）</label>
+        <label><input type="radio" name="rvs-scope" value="open"> 只要待处理的</label>
+      </fieldset>
+      <fieldset class="rv-share-row">
+        <legend>稿子</legend>
+        <label><input type="checkbox" id="rvs-zh" checked> 附上中文 PDF（老师可以切换中英对照）</label>
+      </fieldset>
+      <fieldset class="rv-share-row">
+        <legend>清晰度</legend>
+        <label><input type="radio" name="rvs-q" value="std" checked> 标准（文件小，适合生成链接）</label>
+        <label><input type="radio" name="rvs-q" value="hi"> 高清（公式小字更清楚，文件约大一倍）</label>
+      </fieldset>
+      <label class="small muted" for="rvs-letter">给老师的话（可不填，显示在页面最上面）</label>
+      <textarea id="rvs-letter" class="input" rows="3" placeholder="例如：老师好，这是第一版初稿，第 3 节的实验设计我拿不太准，麻烦您重点看一下 A4、A7。"></textarea>
+    </div>
+    <p class="small rv-share-prog" id="rv-share-prog" hidden></p>
+    <div class="rv-share-done" id="rv-share-done" hidden></div>
+    <p class="form-error" id="rv-share-err" hidden></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close>关闭</button>
+      <button type="button" class="btn" data-share="download">下载 .html</button>
+      <button type="button" class="btn btn-primary" data-share="save">保存到 exports 文件夹</button>
     </div>
   </div>
 </div>

@@ -805,3 +805,18 @@ body[data-view="review"] main { max-width: none; padding: 8px 14px 0; }
   #view-review .toolbar { flex-wrap: wrap; }
   .rv-files { grid-template-columns: 1fr; }
 }
+
+/* ---------- 审阅：分享给老师 */
+.rv-share-card { max-width: 560px; }
+.rv-share-form { display: flex; flex-direction: column; gap: 12px; margin: 8px 0 4px; }
+.rv-share-row { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rv-share-row legend { font-weight: 600; font-size: 13px; margin-bottom: 4px; padding: 0; }
+.rv-share-row label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.rv-share-row input { accent-color: var(--accent); }
+.rv-share-form textarea { resize: vertical; height: 84px; min-height: 60px; flex: none; }
+.rv-share-prog { color: var(--accent-ink); }
+.rv-share-done { background: var(--green-bg); color: var(--green); border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.7; }
+.rv-share-done b { color: var(--ink); }
+.rv-share-done code { word-break: break-all; }
+.rv-share-done ol { margin: 6px 0 0; padding-left: 20px; color: var(--ink-2); }
+.rv-share-done .warn { color: var(--warn); }

@@ -147,6 +147,7 @@
     $('#rv-round-pick').hidden = !has;
     $('#rv-pack-wrap').hidden = !has;
     $('#rv-side-btn').hidden = !has;
+    $('#rv-share-btn').hidden = !has;
     $('#rv-side-btn').setAttribute('aria-pressed', String(RV.side));
     $$('#rv-more-menu [data-need]').forEach(function (a) { a.hidden = !has; });
     $('#rv-select').innerHTML = RV.list.map(function (r) {
@@ -587,6 +588,141 @@
     }
   }
 
+  // ------------------------------------------------------------------ 分享给老师
+  // 把这一轮的两份 PDF 逐页渲染成图片，连同批注拼成一个自带查看器的 HTML。
+  // 这个文件不依赖工作台、不联网，双击就能看，也能原样发布成 claude.ai 的公开链接（单页上限 16 MB）。
+  var SHARE = { busy: false };
+  var LINK_LIMIT = 16 * 1024 * 1024;
+  function openShare() {
+    if (!RV.rev) return;
+    var m = $('#rv-share');
+    $('#rv-share-prog').hidden = true;
+    $('#rv-share-done').hidden = true;
+    $('#rv-share-err').hidden = true;
+    $('#rv-share-form').hidden = false;
+    $('#rvs-letter').value = store.get('rvsletter') || '';
+    $$('[data-share]', m).forEach(function (b) { b.hidden = false; b.disabled = false; });
+    m.hidden = false;
+  }
+  function closeShare() { if (!SHARE.busy) $('#rv-share').hidden = true; }
+  function sharePageImage(doc, n, width) {
+    return doc.getPage(n).then(function (pg) {
+      var base = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: width / base.width });
+      var cv = document.createElement('canvas');
+      cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      var ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      return pg.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+        var src = cv.toDataURL('image/webp', 0.8);
+        if (src.indexOf('data:image/webp') !== 0) src = cv.toDataURL('image/jpeg', 0.82);
+        cv.width = cv.height = 0;
+        return { w: Math.round(base.width), h: Math.round(base.height), src: src };
+      });
+    });
+  }
+  function shareData(opts, onProgress) {
+    var R = RV.rev.round, sides = opts.zh ? ['en', 'zh'] : ['en'];
+    var width = opts.hi ? 2000 : 1300;
+    var total = sides.reduce(function (t, s) { return t + (R[s].pages || 0); }, 0), done = 0;
+    var out = {};
+    var chain = Promise.resolve();
+    sides.forEach(function (side) {
+      chain = chain.then(function () { return openPdf(R[side].key); }).then(function (doc) {
+        var pages = [], n = doc.numPages;
+        var step = function (i) {
+          if (i > n) return Promise.resolve();
+          onProgress(++done, Math.max(total, done));
+          return sharePageImage(doc, i, width).then(function (p) { pages.push(p); return step(i + 1); });
+        };
+        return step(1).then(function () { out[side] = { name: R[side].name || '', pages: pages }; });
+      });
+    });
+    return chain.then(function () {
+      var annos = RV.rev.annotations.filter(function (a) { return opts.scope === 'all' || a.status === 'open'; })
+        .map(function (a) {
+          var other = OTHER[a.side], ss = (a.seg_ids || []).map(function (i) { return RV.seg[i]; }).filter(Boolean);
+          var twin = [];
+          ss.forEach(function (s) { (s[other + '_rects'] || []).forEach(function (r) { twin.push(r); }); });
+          var sec = ss.map(function (s) { return s.section; }).filter(Boolean)[0] || '';
+          return {
+            no: a.no, side: a.side, other: other, rects: a.rects || [], twin: twin,
+            kind_name: KIND_NAME[a.kind] || '其他', status: a.status, status_name: STATUS_NAME[a.status] || a.status,
+            quote: a.quote, note: a.note || '', section: sec,
+            en: ss.map(function (s) { return s.en; }).filter(Boolean).join(' '),
+            zh: ss.map(function (s) { return s.zh; }).filter(Boolean).join(''),
+            history: (a.history || []).filter(function (h) { return h.note; }).map(function (h) { return { round: h.round, note: h.note }; })
+          };
+        });
+      // 按在论文里出现的先后排：页码，再按纵向位置
+      var key = function (a) { var r = (a.rects.length ? a.rects : a.twin)[0]; return r ? r[0] * 10 + r[2] : 1e9 + a.no; };
+      annos.sort(function (x, y) { return key(x) - key(y) || x.no - y.no; });
+      var d = new Date(), pad = function (x) { return (x < 10 ? '0' : '') + x; };
+      return {
+        title: RV.rev.title, round: R.n, letter: (opts.letter || '').trim(),
+        exported: d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()),
+        sides: out, annos: annos
+      };
+    });
+  }
+  function buildShare(opts, onProgress) {
+    var tpl;
+    return fetch('share/viewer.html').then(function (r) {
+      if (!r.ok) throw new Error('找不到分享页模板（app/static/share/viewer.html）');
+      return r.text();
+    }).then(function (t) { tpl = t; return shareData(opts, onProgress); }).then(function (data) {
+      var json = JSON.stringify(data).replace(/</g, '\\u003c');   // 放在 <script type="application/json"> 里，只需防 </script>
+      var html = tpl.split('__TITLE__').join(esc(data.title + ' · 审阅批注')).split('__SHARE_DATA__').join(json);
+      return { html: html, name: data.title + ' · 审阅批注 · 第' + data.round + '轮' };
+    });
+  }
+  function fmtMB(n) { return (n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0) + ' MB'; }
+  function runShare(how) {
+    if (SHARE.busy || !RV.rev) return;
+    var m = $('#rv-share');
+    var opts = {
+      scope: ($('input[name="rvs-scope"]:checked', m) || {}).value || 'all',
+      zh: $('#rvs-zh').checked,
+      hi: (($('input[name="rvs-q"]:checked', m) || {}).value === 'hi'),
+      letter: $('#rvs-letter').value
+    };
+    store.set('rvsletter', opts.letter);
+    SHARE.busy = true;
+    var prog = $('#rv-share-prog'), err = $('#rv-share-err');
+    err.hidden = true; $('#rv-share-done').hidden = true;
+    $$('[data-share]', m).forEach(function (b) { b.disabled = true; });
+    prog.hidden = false; prog.textContent = '准备中…';
+    buildShare(opts, function (i, n) { prog.textContent = '正在把 PDF 渲染成图片：第 ' + i + ' / ' + n + ' 页…'; }).then(function (res) {
+      var blob = new Blob([res.html], { type: 'text/html;charset=utf-8' });
+      if (how === 'download') {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = res.name.replace(/[\\/:*?"<>|]+/g, ' ') + '.html';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+        return { bytes: blob.size, path: null };
+      }
+      prog.textContent = '正在保存…';
+      return fetch('/api/share/save?name=' + encodeURIComponent(res.name), { method: 'POST', headers: { 'Content-Type': 'text/html; charset=utf-8' }, body: blob })
+        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || '保存失败'); return d; }); });
+    }).then(function (d) {
+      prog.hidden = true;
+      var big = d.bytes > LINK_LIMIT;
+      var box = $('#rv-share-done');
+      box.innerHTML = (d.path ? '已保存：<code>' + esc(d.path) + '</code>' : '已下载到浏览器的下载文件夹。') +
+        '（' + fmtMB(d.bytes) + '）' +
+        '<ol><li><b>直接发文件</b>：微信、邮件把这个 .html 发给老师，双击用浏览器打开即可，不需要联网。</li>' +
+        '<li><b>要一个链接</b>：把文件交给 Claude，让它发布成 claude.ai 页面，再在页面右上角「Share」里选「Anyone with the link」，复制链接发给老师；老师不需要 Claude 账号。' +
+        (big ? '<br><span class="warn">这个文件超过 16 MB，放不进链接页面。换成「标准」清晰度，或者不附中文 PDF 再导出一次。</span>' : '') + '</li></ol>';
+      box.hidden = false;
+    }).catch(function (e) {
+      prog.hidden = true;
+      err.textContent = e.message || String(e); err.hidden = false;
+    }).then(function () {
+      SHARE.busy = false;
+      $$('[data-share]', m).forEach(function (b) { b.disabled = false; });
+    });
+  }
+
   // ------------------------------------------------------------------ 新建审阅 / 新一轮
   var MODAL = { mode: 'new', files: {} };
   function openModal(mode) {
@@ -817,6 +953,10 @@
       });
     });
     $('#rv-go').addEventListener('click', go);
+    var sh = $('#rv-share');
+    $$('[data-close]', sh).forEach(function (b) { b.addEventListener('click', closeShare); });
+    $$('[data-share]', sh).forEach(function (b) { b.addEventListener('click', function () { runShare(b.dataset.share); }); });
+    $('#rv-share-btn').addEventListener('click', openShare);
     var prev = $('#rv-preview');
     $$('[data-close]', prev).forEach(function (b) { b.addEventListener('click', function () { prev.hidden = true; }); });
     $('[data-pack]', prev).addEventListener('click', function () { copyText($('#rv-preview-text').value, '审阅包已复制。'); });

@@ -1161,6 +1161,24 @@ class Handler(BaseHTTPRequestHandler):
         title = re.sub(r"\.pdf$", "", name, flags=re.I).strip() or "本地 PDF"
         return {"key": key, "meta": {"title": title, "source_name": "PDF:" + (name or key)}}
 
+    def save_share(self):
+        """审阅批注的「分享给老师」页面：浏览器里拼好的单个 HTML，存到 exports 文件夹。"""
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0:
+            raise ApiError(400, "没有收到内容")
+        if n > 200 * 1024 * 1024:
+            raise ApiError(413, "页面太大了（超过 200 MB），换成标准清晰度再试")
+        data = self.rfile.read(n)
+        if not data.lstrip().lower().startswith(b"<!doctype html"):
+            raise ApiError(400, "这不是分享页面")
+        name = (parse_qs(urlparse(self.path).query).get("name") or [""])[-1]
+        name = safe_filename(re.sub(r"\.html?$", "", name, flags=re.I)) + ".html"
+        os.makedirs(EXPORT_DIR, exist_ok=True)
+        path = os.path.join(EXPORT_DIR, name)
+        with open(path, "wb") as f:
+            f.write(data)
+        return {"ok": True, "path": os.path.abspath(path), "dir": os.path.abspath(EXPORT_DIR), "name": name, "bytes": n}
+
     def net_route(self, method, parts):
         if parts and parts[0] == "chatgpt":
             return chatgpt_route(method, parts[1:])
@@ -1172,6 +1190,8 @@ class Handler(BaseHTTPRequestHandler):
             return import_arxiv_pdf(self.read_body())
         if parts == ["pdf", "upload"]:
             return self.upload_pdf()
+        if parts == ["share", "save"]:
+            return self.save_share()
         if parts == ["translate", "test"]:
             return translate_test(self.read_body())
         if len(parts) == 3 and parts[0] == "docs" and parts[2] == "venue":
