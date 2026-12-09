@@ -4,6 +4,7 @@
 (function () {
   'use strict';
   var PW = window.PW;
+  var G = window.PW_GUEST || null;          // 老师通过共享链接打开时（guest.js）
   var esc = PW.esc, api = PW.api, toast = PW.toast, store = PW.store;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -71,7 +72,7 @@
   var docCache = {};
   function openPdf(key) {
     if (docCache[key]) return docCache[key];
-    var p = pdfjs().getDocument({ url: '/api/pdf/' + encodeURIComponent(key), standardFontDataUrl: 'vendor/pdfjs/standard_fonts/' }).promise;
+    var p = pdfjs().getDocument({ url: (PW.base || '') + '/api/pdf/' + encodeURIComponent(key), standardFontDataUrl: 'vendor/pdfjs/standard_fonts/' }).promise;
     docCache[key] = p;
     p.catch(function () { delete docCache[key]; });
     return p;
@@ -147,6 +148,11 @@
     $('#rv-round-pick').hidden = !has;
     $('#rv-pack-wrap').hidden = !has;
     $('#rv-side-btn').hidden = !has;
+    $('#rv-share-btn').hidden = !has;
+    if (G) {
+      $('#rv-pack-wrap').hidden = true; $('#rv-share-btn').hidden = true; $('#rv-pick').hidden = true;
+      $('#rv-more').parentElement.hidden = true;
+    }
     $('#rv-side-btn').setAttribute('aria-pressed', String(RV.side));
     $$('#rv-more-menu [data-need]').forEach(function (a) { a.hidden = !has; });
     $('#rv-select').innerHTML = RV.list.map(function (r) {
@@ -271,7 +277,7 @@
   function paintAnnos() {
     clearBoxes('anno'); clearBoxes('anno-tw'); clearBoxes('anno-no');
     RV.rev.annotations.forEach(function (a) {
-      var st = ' s-' + a.status + (a.id === RV.focus ? ' focus' : '');
+      var st = ' s-' + a.status + (a.author ? ' by-other' : '') + (a.id === RV.focus ? ' focus' : '');
       (a.rects || []).forEach(function (r, i) {
         addBox(a.side, r, 'anno' + st, { 'data-aid': a.id });
         if (!i) {   // 编号标在页边，像 Word 的批注气泡，不挡正文
@@ -441,6 +447,7 @@
   function saveDraft() {
     var d = RV.draft, b = $('.rv-bubble');
     if (!d || !b) return;
+    if (G && !G.name) { G.askName(saveDraft); return; }
     var kind = ($('[data-k][aria-pressed="true"]', b) || {}).dataset;
     var body = { round_id: RV.rev.round.id, side: d.side, page: d.page, quote: d.quote, prefix: d.prefix, suffix: d.suffix,
       rects: d.rects, seg_ids: d.seg_ids, kind: kind ? kind.k : 'other', note: $('.rv-note-in', b).value };
@@ -480,6 +487,17 @@
     var f = RV.focus && $('.rv-card[data-aid="' + RV.focus + '"]', host);
     if (f) f.scrollIntoView({ block: 'nearest' });
   }
+  // 老师看到的、别人（作者或其他老师）写的批注：只读
+  function guestCardHtml(a) {
+    var r = (a.rects || [])[0];
+    var where = SIDE_NAME[a.side] + (r ? ' · 第 ' + (r[0] + 1) + ' 页' : '');
+    var st = a.status === 'open' ? '' : '<span class="rv-st">' + STATUS_NAME[a.status] + '</span>';
+    return '<div class="rv-card s-' + a.status + (a.author ? ' by-other' : ' by-author') + (a.id === RV.focus ? ' focus' : '') + '" data-aid="' + a.id + '" tabindex="0">' +
+      '<div class="rv-card-head"><b class="rv-no">A' + a.no + '</b><span class="rv-by">' + esc(a.author || '作者') + '</span>' +
+      '<span class="rv-kind-tag k-' + a.kind + '">' + (KIND_NAME[a.kind] || '其他') + '</span>' + st + '<span class="rv-where">' + where + '</span></div>' +
+      '<blockquote class="rv-quote">' + esc(a.quote) + '</blockquote>' +
+      '<div class="rv-note ro">' + (a.note ? esc(a.note) : '<span class="muted">（没写说明）</span>') + '</div></div>';
+  }
   function carryHtml(a) {
     if (!a.carry) return '';
     var lbl = { same: '上一轮带过来 · 原句没变', changed: '上一轮带过来 · 原句已改', lost: '上一轮带过来 · 找不到原句' }[a.carry];
@@ -492,14 +510,16 @@
     }
     return h;
   }
+  function mine(a) { return !G || (a.author || '') === G.name; }
   function cardHtml(a) {
+    if (G && !mine(a)) return guestCardHtml(a);
     var r = (a.rects || [])[0];
     var where = SIDE_NAME[a.side] + (r ? ' · 第 ' + (r[0] + 1) + ' 页' : '');
     var hist = (a.history || []).length ? '<div class="rv-hist">' + a.history.map(function (h, i) {
       return '第 ' + h.round + ' 轮' + (i ? '复审未解决' : '提出');
     }).join(' → ') + ' → 本轮复审</div>' : '';
-    return '<div class="rv-card s-' + a.status + (a.id === RV.focus ? ' focus' : '') + '" data-aid="' + a.id + '" tabindex="0">' +
-      '<div class="rv-card-head"><b class="rv-no">A' + a.no + '</b>' +
+    return '<div class="rv-card s-' + a.status + (a.author ? ' by-other' : '') + (a.id === RV.focus ? ' focus' : '') + '" data-aid="' + a.id + '" tabindex="0">' +
+      '<div class="rv-card-head"><b class="rv-no">A' + a.no + '</b>' + (a.author ? '<span class="rv-by" title="' + esc(a.author) + ' 写的">' + esc(a.author) + '</span>' : '') +
       '<select class="rv-kind-sel k-' + a.kind + '" data-act="kind" aria-label="批注类型">' + KINDS.map(function (k) {
         return '<option value="' + k[0] + '"' + (k[0] === a.kind ? ' selected' : '') + '>' + k[1] + '</option>';
       }).join('') + '</select><span class="rv-where">' + where + '</span>' +
@@ -507,9 +527,9 @@
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button></div>' +
       '<blockquote class="rv-quote">' + esc(a.quote) + '</blockquote>' + carryHtml(a) +
       '<div class="rv-note" data-act="note" title="点击修改">' + (a.note ? esc(a.note) : '<span class="muted">点这里写批注说明…</span>') + '</div>' + hist +
-      '<div class="rv-status" role="group" aria-label="状态">' + STATUS.map(function (s) {
+      (G ? '' : '<div class="rv-status" role="group" aria-label="状态">' + STATUS.map(function (s) {
         return '<button type="button" data-act="status" data-s="' + s[0] + '" aria-pressed="' + (s[0] === a.status) + '">' + s[1] + '</button>';
-      }).join('') + '</div></div>';
+      }).join('') + '</div>') + '</div>';
   }
   function patchAnno(a, body) {
     return api('annotations/' + a.id, { method: 'POST', body: body }).then(function (n) {
@@ -545,6 +565,28 @@
       if (e.key === 'Escape') { e.preventDefault(); renderList(); }
     });
   }
+
+  // ---- 自动刷新批注：共享给老师时，两边都能很快看到对方新写的批注
+  var SYNC = { sig: '', busy: false };
+  function annoSig(list) { return JSON.stringify((list || []).map(function (a) { return [a.id, a.note, a.kind, a.status, a.author, a.rects]; })); }
+  function syncAnnos() {
+    if (SYNC.busy || !RV.rev || document.hidden) return;
+    if (document.body.dataset.view !== 'review') return;
+    if ($('.rv-bubble') || $('#rv-list textarea') || (window.getSelection() && !window.getSelection().isCollapsed)) return;
+    SYNC.busy = true;
+    var id = RV.rev.id, n = RV.rev.round.n;
+    api('reviews/' + id + '?round=' + n).then(function (d) {
+      if (!RV.rev || RV.rev.id !== id || RV.rev.round.n !== n) return;
+      if (annoSig(d.annotations) === annoSig(RV.rev.annotations)) return;
+      var known = {}; RV.rev.annotations.forEach(function (a) { known[a.id] = 1; });
+      var fresh = d.annotations.filter(function (a) { return !known[a.id] && a.author && (!G || a.author !== G.name); });
+      RV.rev.annotations = d.annotations;
+      RV.rev.rounds = d.rounds;
+      indexAnnos(); paintAnnos(); renderList(); renderCounter();
+      if (fresh.length) toast(fresh[0].author + ' 新写了 ' + fresh.length + ' 条批注。');
+    }).catch(function () { /* 下次再试 */ }).then(function () { SYNC.busy = false; });
+  }
+  setInterval(syncAnnos, 6000);
 
   // ------------------------------------------------------------------ 审阅包
   function getPack(all) {
@@ -585,6 +627,234 @@
         $('#rv-preview').hidden = false;
       }).catch(function (e) { toast(e.message, { err: true }); });
     }
+  }
+
+  // ------------------------------------------------------------------ 分享给老师
+  // 把这一轮的两份 PDF 逐页渲染成图片，连同批注拼成一个自带查看器的 HTML。
+  // 这个文件不依赖工作台、不联网，双击就能看，也能原样发布成 claude.ai 的公开链接（单页上限 16 MB）。
+  var SHARE = { busy: false };
+  var LINK_LIMIT = 16 * 1024 * 1024;
+  function openShare() {
+    if (!RV.rev) return;
+    var m = $('#rv-share');
+    $('#rv-share-prog').hidden = true;
+    $('#rv-share-done').hidden = true;
+    $('#rv-share-err').hidden = true;
+    $('#rv-share-form').hidden = false;
+    $('#rvs-letter').value = store.get('rvsletter') || '';
+    $$('[data-share]', m).forEach(function (b) { b.hidden = false; b.disabled = false; });
+    m.hidden = false;
+    $('#rv-live-box').innerHTML = '<span class="rv-live-state">读取中…</span>';
+    liveLoad();
+  }
+  function closeShare() { if (!SHARE.busy) { $('#rv-share').hidden = true; clearTimeout(LIVE.timer); } }
+
+  // ---- 在线共享：带口令的访客入口 + Cloudflare 临时隧道（服务端见 app/guest.py）
+  var LIVE = { st: null, timer: null, busy: false };
+  function liveLoad() {
+    clearTimeout(LIVE.timer);
+    return api('guest').then(function (st) {
+      LIVE.st = st; renderLive();
+      if (!$('#rv-share').hidden && st.on && st.tunnel === 'starting') LIVE.timer = setTimeout(liveLoad, 1500);
+    }).catch(function (e) { $('#rv-live-box').innerHTML = '<p class="form-error">' + esc(e.message) + '</p>'; });
+  }
+  function liveDo(path, body) {
+    if (LIVE.busy) return;
+    LIVE.busy = true;
+    api('guest/' + path, { method: 'POST', body: body || {} }).then(function (st) {
+      LIVE.st = st; renderLive();
+      if (st.on && st.tunnel === 'starting') LIVE.timer = setTimeout(liveLoad, 1200);
+    }).catch(function (e) { toast(e.message, { err: true }); }).then(function () { LIVE.busy = false; });
+  }
+  var INSTALL_HELP = '<div class="rv-live-help">还没装 <b>cloudflared</b>（Cloudflare 免费的临时隧道，不用注册账号）。装一次就行：<br>' +
+    'Windows：按 Win+R 输入 <code>cmd</code> 回车，运行 <code>winget install --id Cloudflare.cloudflared</code><br>' +
+    'macOS：<code>brew install cloudflared</code><br>装好后<b>关掉工作台的启动窗口再重新打开</b>，回到这里点「重新连接」。</div>';
+  function renderLive() {
+    var box = $('#rv-live-box'), st = LIVE.st;
+    if (!box || !st || !RV.rev) return;
+    var h = '';
+    if (!st.on) {
+      h = '<div class="rv-live-row"><span class="rv-live-state">未开启</span><span style="flex:1"></span>' +
+        '<button type="button" class="btn btn-primary" data-live="start">开启在线共享</button></div>' + (st.cloudflared ? '' : INSTALL_HELP);
+    } else {
+      var other = st.review_id !== RV.rev.id;
+      var other_t = other ? ((RV.list.filter(function (r) { return r.id === st.review_id; })[0] || {}).title || '另一份审阅') : '';
+      var state = { on: ['on', '已开启，老师可以通过下面的链接进来'], starting: ['', '正在连接 Cloudflare…（通常几秒钟）'],
+        missing: ['err', '访客入口已开，但没找到 cloudflared，所以还没有外网链接'], error: ['err', st.tunnel_msg || '外网连接失败'],
+        off: ['err', '外网连接没开'] }[st.tunnel] || ['', ''];
+      h = '<div class="rv-live-row"><span class="rv-live-state ' + state[0] + '">' + esc(state[1]) + '</span></div>';
+      if (other) h += '<div class="rv-live-row"><span class="small">现在共享的是「' + esc(other_t) + '」。</span><button type="button" class="btn btn-sm" data-live="switch">改为共享这一份</button></div>';
+      if (st.public_url) {
+        h += '<div class="rv-live-row"><input class="rv-live-url" id="rv-live-url" readonly value="' + esc(st.public_url) + '">' +
+          '<button type="button" class="btn btn-primary" data-live="copy">复制链接</button></div>' +
+          '<p class="small muted" style="margin:0">把链接发给老师即可（微信、邮件都行）。链接里带一串随机口令，只有拿到完整链接的人能打开。每次重新开启都会换一个新链接。</p>';
+      }
+      if (st.tunnel === 'missing') h += INSTALL_HELP;
+      if (st.tunnel === 'missing' || st.tunnel === 'error' || st.tunnel === 'off') {
+        h += '<p class="small muted" style="margin:0">如果你用别的内网穿透工具（比如 cpolar、frp），把它指向本机端口 <b>' + st.port + '</b>，链接路径是 <code>' + esc((st.local_url || '').replace(/^http:\/\/127\.0\.0\.1:\d+/, '')) + '</code>。</p>';
+      }
+      h += '<div class="rv-live-row"><span style="flex:1"></span>' +
+        (st.tunnel !== 'on' && st.tunnel !== 'starting' ? '<button type="button" class="btn" data-live="retry">重新连接</button>' : '') +
+        (st.local_url ? '<a class="btn" href="' + esc(st.local_url) + '" target="_blank" rel="noopener" title="在本机用访客身份打开，看看老师看到的样子">预览老师看到的</a>' : '') +
+        '<button type="button" class="btn" data-live="stop">关闭共享</button></div>';
+    }
+    box.innerHTML = h;
+  }
+  function liveClick(e) {
+    var b = e.target.closest('[data-live]');
+    if (!b) return;
+    var k = b.dataset.live;
+    if (k === 'start' || k === 'switch' || k === 'retry') liveDo('start', { review_id: RV.rev.id });
+    if (k === 'stop') liveDo('stop');
+    if (k === 'copy') copyText($('#rv-live-url').value, '链接已复制，发给老师就行。');
+  }
+  function sharePageImage(doc, n, width) {
+    return doc.getPage(n).then(function (pg) {
+      var base = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: width / base.width });
+      var cv = document.createElement('canvas');
+      cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      var ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      return pg.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+        var src = cv.toDataURL('image/webp', 0.8);
+        if (src.indexOf('data:image/webp') !== 0) src = cv.toDataURL('image/jpeg', 0.82);
+        cv.width = cv.height = 0;
+        return { w: Math.round(base.width), h: Math.round(base.height), src: src };
+      });
+    });
+  }
+  function shareData(opts, onProgress) {
+    var R = RV.rev.round, sides = opts.zh ? ['en', 'zh'] : ['en'];
+    var width = opts.hi ? 2000 : 1300;
+    var total = sides.reduce(function (t, s) { return t + (R[s].pages || 0); }, 0), done = 0;
+    var out = {};
+    var chain = Promise.resolve();
+    sides.forEach(function (side) {
+      chain = chain.then(function () { return openPdf(R[side].key); }).then(function (doc) {
+        var pages = [], n = doc.numPages;
+        var step = function (i) {
+          if (i > n) return Promise.resolve();
+          onProgress(++done, Math.max(total, done));
+          return sharePageImage(doc, i, width).then(function (p) { pages.push(p); return step(i + 1); });
+        };
+        return step(1).then(function () { out[side] = { name: R[side].name || '', pages: pages }; });
+      });
+    });
+    return chain.then(function () {
+      var annos = RV.rev.annotations.filter(function (a) { return opts.scope === 'all' || a.status === 'open'; })
+        .map(function (a) {
+          var other = OTHER[a.side], ss = (a.seg_ids || []).map(function (i) { return RV.seg[i]; }).filter(Boolean);
+          var twin = [];
+          ss.forEach(function (s) { (s[other + '_rects'] || []).forEach(function (r) { twin.push(r); }); });
+          var sec = ss.map(function (s) { return s.section; }).filter(Boolean)[0] || '';
+          return {
+            no: a.no, side: a.side, other: other, rects: a.rects || [], twin: twin,
+            kind_name: KIND_NAME[a.kind] || '其他', status: a.status, status_name: STATUS_NAME[a.status] || a.status,
+            quote: a.quote, note: a.note || '', section: sec, author: a.author || '', seg_ids: a.seg_ids || [],
+            en: ss.map(function (s) { return s.en; }).filter(Boolean).join(' '),
+            zh: opts.zh ? ss.map(function (s) { return s.zh; }).filter(Boolean).join('') : '',
+            history: (a.history || []).filter(function (h) { return h.note; }).map(function (h) { return { round: h.round, note: h.note }; })
+          };
+        });
+      // 按在论文里出现的先后排：页码，再按纵向位置
+      var key = function (a) { var r = (a.rects.length ? a.rects : a.twin)[0]; return r ? r[0] * 10 + r[2] : 1e9 + a.no; };
+      annos.sort(function (x, y) { return key(x) - key(y) || x.no - y.no; });
+      var d = new Date(), pad = function (x) { return (x < 10 ? '0' : '') + x; };
+      // 正文句子（带位置）：老师在分享页里单击一句或框选区域时，用来知道选中的是哪句
+      var segs = RV.rev.segs.filter(function (s) { return s.en || s.zh; }).map(function (s) {
+        var o = { id: s.id, s: s.section || '', en: s.en || '', zh: opts.zh ? (s.zh || '') : '' };
+        if ((s.en_rects || []).length) o.er = s.en_rects;
+        if (opts.zh && (s.zh_rects || []).length) o.zr = s.zh_rects;
+        return o;
+      });
+      return {
+        title: RV.rev.title, round: R.n, letter: (opts.letter || '').trim(),
+        exported: d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()),
+        stamp: d.getTime(),
+        source: { review_id: RV.rev.id, round_id: R.id },
+        sides: out, annos: annos, segs: segs
+      };
+    });
+  }
+  function buildShare(opts, onProgress) {
+    var tpl;
+    return fetch('share/viewer.html').then(function (r) {
+      if (!r.ok) throw new Error('找不到分享页模板（app/static/share/viewer.html）');
+      return r.text();
+    }).then(function (t) { tpl = t; return shareData(opts, onProgress); }).then(function (data) {
+      var json = JSON.stringify(data).replace(/</g, '\\u003c');   // 放在 <script type="application/json"> 里，只需防 </script>
+      var html = tpl.split('__TITLE__').join(esc(data.title + ' · 审阅批注')).split('__SHARE_DATA__').join(json);
+      return { html: html, name: data.title + ' · 审阅批注 · 第' + data.round + '轮' };
+    });
+  }
+  function fmtMB(n) { return (n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0) + ' MB'; }
+  function runShare(how) {
+    if (SHARE.busy || !RV.rev) return;
+    var m = $('#rv-share');
+    var opts = {
+      scope: ($('input[name="rvs-scope"]:checked', m) || {}).value || 'all',
+      zh: $('#rvs-zh').checked,
+      hi: (($('input[name="rvs-q"]:checked', m) || {}).value === 'hi'),
+      letter: $('#rvs-letter').value
+    };
+    store.set('rvsletter', opts.letter);
+    SHARE.busy = true;
+    var prog = $('#rv-share-prog'), err = $('#rv-share-err');
+    err.hidden = true; $('#rv-share-done').hidden = true;
+    $$('[data-share]', m).forEach(function (b) { b.disabled = true; });
+    prog.hidden = false; prog.textContent = '准备中…';
+    buildShare(opts, function (i, n) { prog.textContent = '正在把 PDF 渲染成图片：第 ' + i + ' / ' + n + ' 页…'; }).then(function (res) {
+      var blob = new Blob([res.html], { type: 'text/html;charset=utf-8' });
+      if (how === 'download') {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = res.name.replace(/[\\/:*?"<>|]+/g, ' ') + '.html';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+        return { bytes: blob.size, path: null };
+      }
+      prog.textContent = '正在保存…';
+      return fetch('/api/share/save?name=' + encodeURIComponent(res.name), { method: 'POST', headers: { 'Content-Type': 'text/html; charset=utf-8' }, body: blob })
+        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || '保存失败'); return d; }); });
+    }).then(function (d) {
+      prog.hidden = true;
+      var big = d.bytes > LINK_LIMIT;
+      var box = $('#rv-share-done');
+      box.innerHTML = (d.path ? '已保存：<code>' + esc(d.path) + '</code>' : '已下载到浏览器的下载文件夹。') +
+        '（' + fmtMB(d.bytes) + '）' +
+        '<ol><li><b>直接发文件</b>：微信、邮件把这个 .html 发给老师，双击用浏览器打开即可，不需要联网。</li>' +
+        '<li><b>要一个链接</b>：把文件交给 Claude，让它发布成 claude.ai 页面，再在页面右上角「Share」里选「Anyone with the link」，复制链接发给老师；老师不需要 Claude 账号。' +
+        (big ? '<br><span class="warn">这个文件超过 16 MB，放不进链接页面。换成「标准」清晰度，或者不附中文 PDF 再导出一次。</span>' : '') + '</li></ol>';
+      box.hidden = false;
+    }).catch(function (e) {
+      prog.hidden = true;
+      err.textContent = e.message || String(e); err.hidden = false;
+    }).then(function () {
+      SHARE.busy = false;
+      $$('[data-share]', m).forEach(function (b) { b.disabled = false; });
+    });
+  }
+
+  // ---- 导入老师交回的批注（分享页里「交回批注」生成的 .json，或复制出来的文字）
+  function openFeedback() {
+    if (!RV.rev) return;
+    $('#rv-fb-text').value = '';
+    $('#rv-fb-err').hidden = true;
+    $('#rv-fb-file').value = '';
+    $('#rv-fb').hidden = false;
+  }
+  function importFeedback(text) {
+    var body;
+    try { body = JSON.parse(String(text || '').trim()); } catch (e) {
+      var err = $('#rv-fb-err'); err.textContent = '读不懂这段内容。请选老师发回的 .json 文件，或粘贴老师复制给你的整段文字。'; err.hidden = false; return;
+    }
+    var rid = RV.rev.id, src = (body && body.source) || {};
+    if (src.review_id && src.review_id !== rid && RV.list.some(function (r) { return r.id === src.review_id; })) rid = src.review_id;
+    api('reviews/' + rid + '/feedback', { method: 'POST', body: body }).then(function (d) {
+      $('#rv-fb').hidden = true;
+      toast('已导入' + d.reviewer + '的批注：新增 ' + d.added + ' 条' + (d.updated ? '，更新 ' + d.updated + ' 条' : '') + '（第 ' + d.round + ' 轮）。');
+      return loadReview(rid, d.round);
+    }).catch(function (e) { var err = $('#rv-fb-err'); err.textContent = e.message; err.hidden = false; });
   }
 
   // ------------------------------------------------------------------ 新建审阅 / 新一轮
@@ -676,6 +946,7 @@
         var k = rv.dataset.rv;
         if (k === 'new') openModal('new');
         else if (k === 'round') openModal('round');
+        else if (k === 'feedback') openFeedback();
         else if (k === 'go-latest') loadReview(RV.rev.id).catch(function (er) { toast(er.message, { err: true }); });
         else if (k === 'rename') {
           var name = window.prompt('新的标题', RV.rev.title);
@@ -817,6 +1088,18 @@
       });
     });
     $('#rv-go').addEventListener('click', go);
+    var fb = $('#rv-fb');
+    $$('[data-close]', fb).forEach(function (b) { b.addEventListener('click', function () { fb.hidden = true; }); });
+    $('#rv-fb-file').addEventListener('change', function () {
+      var f = this.files && this.files[0];
+      if (f) f.text().then(importFeedback);
+    });
+    $('#rv-fb-go').addEventListener('click', function () { importFeedback($('#rv-fb-text').value); });
+    var sh = $('#rv-share');
+    $$('[data-close]', sh).forEach(function (b) { b.addEventListener('click', closeShare); });
+    $$('[data-share]', sh).forEach(function (b) { b.addEventListener('click', function () { runShare(b.dataset.share); }); });
+    $('#rv-share-btn').addEventListener('click', openShare);
+    $('#rv-live-box').addEventListener('click', liveClick);
     var prev = $('#rv-preview');
     $$('[data-close]', prev).forEach(function (b) { b.addEventListener('click', function () { prev.hidden = true; }); });
     $('[data-pack]', prev).addEventListener('click', function () { copyText($('#rv-preview-text').value, '审阅包已复制。'); });

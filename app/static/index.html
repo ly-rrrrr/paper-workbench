@@ -348,6 +348,7 @@
       <span class="counter" id="rv-counter"></span>
       <div class="toolbar-right">
         <button type="button" class="btn" id="rv-side-btn" aria-pressed="true" hidden>批注列表</button>
+        <button type="button" class="btn" id="rv-share-btn" hidden title="生成一个链接，老师直接在这个界面里看稿、写批注">共享给老师</button>
         <div class="menu-wrap" id="rv-pack-wrap" hidden>
           <button type="button" class="btn btn-primary" id="rv-pack-btn" aria-haspopup="menu" aria-expanded="false">导出审阅包</button>
           <div class="menu" id="rv-pack-menu" role="menu" hidden>
@@ -366,6 +367,7 @@
             <a role="menuitem" data-rv="new">新建审阅…</a>
             <span class="menu-lbl">这份审阅</span>
             <a role="menuitem" data-rv="round" data-need>开始新一轮（重新编译后）…</a>
+            <a role="menuitem" data-rv="feedback" data-need>导入老师交回的批注…</a>
             <a role="menuitem" data-rv="rename" data-need>重命名</a>
             <a role="menuitem" data-rv="delete" data-need class="danger">删除这份审阅</a>
           </div>
@@ -416,6 +418,80 @@
     <div class="modal-actions">
       <button type="button" class="btn" data-close>取消</button>
       <button type="button" class="btn btn-primary" id="rv-go" disabled>开始审阅</button>
+    </div>
+  </div>
+</div>
+
+<!-- 分享给老师 -->
+<div class="modal" id="rv-share" hidden>
+  <div class="modal-card rv-share-card" role="dialog" aria-modal="true" aria-labelledby="rv-share-title">
+    <div class="modal-head">
+      <h2 id="rv-share-title">共享给老师审阅</h2>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <section class="rv-live" id="rv-live">
+      <h3>在线共享：老师直接用这个审阅界面</h3>
+      <p class="small muted">生成一个外网链接，老师打开就是和你一样的审阅界面：原版 PDF、中英逐句对应、拖选文字写批注。老师的批注直接存进你的工作台，几秒内你这边就能看到，你的批注老师那边也能看到。老师只能看这一份审阅、只能写批注，看不到你的设置和其他论文。<b>你的电脑和工作台需要一直开着</b>，关掉后链接就失效。</p>
+      <div class="rv-live-box" id="rv-live-box"></div>
+    </section>
+    <details class="rv-offline">
+      <summary>电脑不能一直开着？导出成离线网页发给老师</summary>
+      <p class="small muted">把这一轮打包成<b>一个 .html 文件</b>：PDF 每页变成图片，老师能看你的批注，也能在稿子上写批注，写完点「交回批注」生成小文件发回给你，再用「审阅 ▾ → 导入老师交回的批注」导进来。没有原版 PDF 的中英逐句联动。</p>
+    <div class="rv-share-form" id="rv-share-form">
+      <fieldset class="rv-share-row">
+        <legend>包含哪些批注</legend>
+        <label><input type="radio" name="rvs-scope" value="all" checked> 本轮全部（已解决的也带上，标成绿色）</label>
+        <label><input type="radio" name="rvs-scope" value="open"> 只要待处理的</label>
+      </fieldset>
+      <fieldset class="rv-share-row">
+        <legend>稿子</legend>
+        <label><input type="checkbox" id="rvs-zh" checked> 附上中文 PDF（老师可以切换中英对照）</label>
+      </fieldset>
+      <fieldset class="rv-share-row">
+        <legend>清晰度</legend>
+        <label><input type="radio" name="rvs-q" value="std" checked> 标准（文件小，适合生成链接）</label>
+        <label><input type="radio" name="rvs-q" value="hi"> 高清（公式小字更清楚，文件约大一倍）</label>
+      </fieldset>
+      <label class="small muted" for="rvs-letter">给老师的话（可不填，显示在页面最上面）</label>
+      <textarea id="rvs-letter" class="input" rows="3" placeholder="例如：老师好，这是第一版初稿，第 3 节的实验设计我拿不太准，麻烦您重点看一下 A4、A7。"></textarea>
+    </div>
+    <p class="small rv-share-prog" id="rv-share-prog" hidden></p>
+    <div class="rv-share-done" id="rv-share-done" hidden></div>
+    <p class="form-error" id="rv-share-err" hidden></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-share="download">下载 .html</button>
+      <button type="button" class="btn" data-share="save">保存到 exports 文件夹</button>
+    </div>
+    </details>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close>关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导入老师交回的批注 -->
+<div class="modal" id="rv-fb" hidden>
+  <div class="modal-card rv-share-card" role="dialog" aria-modal="true" aria-labelledby="rv-fb-title">
+    <div class="modal-head">
+      <h2 id="rv-fb-title">导入老师交回的批注</h2>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <p class="small muted">老师在你分享的网页里写完批注、点「交回批注」后，会发给你一个 .json 文件，或者一段复制出来的文字。导入后老师的批注会出现在对应那一轮里，用蓝色标出、写着老师的称呼；同一份重复导入只会更新，不会重复。</p>
+    <label class="rv-file rv-fb-file">
+      <span class="rv-file-k">选文件</span>
+      <span class="rv-file-v">点这里选择老师发回的 .json 文件</span>
+      <input type="file" id="rv-fb-file" accept=".json,application/json,text/plain">
+    </label>
+    <label class="small muted" for="rv-fb-text">或者把老师复制给你的整段文字粘贴到这里</label>
+    <textarea id="rv-fb-text" class="input rv-fb-text" rows="4" placeholder='{"format":"paper-workbench/review-feedback", …}'></textarea>
+    <p class="form-error" id="rv-fb-err" hidden></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close>取消</button>
+      <button type="button" class="btn btn-primary" id="rv-fb-go">导入粘贴的内容</button>
     </div>
   </div>
 </div>

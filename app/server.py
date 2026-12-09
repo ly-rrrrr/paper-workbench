@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reading  # noqa: E402  论文阅读模式：arXiv 抓取与翻译
 import chatgpt_auth  # noqa: E402  用 ChatGPT 账号登录，翻译用订阅额度
 import review  # noqa: E402  审阅批注模式：中英 PDF 对照、批注、审阅包
+import guest  # noqa: E402  把审阅界面共享给老师：带口令的访客入口 + Cloudflare 临时隧道
 
 VERSION = "0.6.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1121,7 +1122,7 @@ class Handler(BaseHTTPRequestHandler):
                     con.close()
             if result is not None:
                 self.send_json(result)
-        except (ApiError, review.ReviewError) as e:
+        except (ApiError, review.ReviewError, guest.GuestError) as e:
             self.send_json({"error": e.msg}, e.status)
         except Exception as e:  # noqa
             import traceback
@@ -1161,9 +1162,29 @@ class Handler(BaseHTTPRequestHandler):
         title = re.sub(r"\.pdf$", "", name, flags=re.I).strip() or "本地 PDF"
         return {"key": key, "meta": {"title": title, "source_name": "PDF:" + (name or key)}}
 
+    def save_share(self):
+        """审阅批注的「分享给老师」页面：浏览器里拼好的单个 HTML，存到 exports 文件夹。"""
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0:
+            raise ApiError(400, "没有收到内容")
+        if n > 200 * 1024 * 1024:
+            raise ApiError(413, "页面太大了（超过 200 MB），换成标准清晰度再试")
+        data = self.rfile.read(n)
+        if not data.lstrip().lower().startswith(b"<!doctype html"):
+            raise ApiError(400, "这不是分享页面")
+        name = (parse_qs(urlparse(self.path).query).get("name") or [""])[-1]
+        name = safe_filename(re.sub(r"\.html?$", "", name, flags=re.I)) + ".html"
+        os.makedirs(EXPORT_DIR, exist_ok=True)
+        path = os.path.join(EXPORT_DIR, name)
+        with open(path, "wb") as f:
+            f.write(data)
+        return {"ok": True, "path": os.path.abspath(path), "dir": os.path.abspath(EXPORT_DIR), "name": name, "bytes": n}
+
     def net_route(self, method, parts):
         if parts and parts[0] == "chatgpt":
             return chatgpt_route(method, parts[1:])
+        if parts and parts[0] == "guest":
+            return guest.route(method, parts, self.read_body)
         if method != "POST":
             return None
         if parts == ["arxiv"]:
@@ -1172,6 +1193,8 @@ class Handler(BaseHTTPRequestHandler):
             return import_arxiv_pdf(self.read_body())
         if parts == ["pdf", "upload"]:
             return self.upload_pdf()
+        if parts == ["share", "save"]:
+            return self.save_share()
         if parts == ["translate", "test"]:
             return translate_test(self.read_body())
         if len(parts) == 3 and parts[0] == "docs" and parts[2] == "venue":
@@ -1313,6 +1336,7 @@ def main():
     PDF_DIR = os.path.join(os.path.dirname(DB_PATH), "pdfs")
     chatgpt_auth.set_data_dir(os.path.dirname(DB_PATH))
     init_db()
+    guest.CTX.update(connect=connect, db_lock=_db_lock, pdf_dir=PDF_DIR, static_dir=STATIC_DIR, mime=MIME)
     httpd = find_server(args.host, args.port)
     url = "http://%s:%d/" % (args.host, httpd.server_address[1])
     try:
@@ -1329,6 +1353,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        guest.stop()
         httpd.server_close()
 
 

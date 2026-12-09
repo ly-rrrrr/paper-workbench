@@ -76,6 +76,11 @@ def now():
 
 def init(con):
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(annotations)")}
+    if "author" not in cols:      # 别人（老师）写的批注：作者名；自己写的为空
+        con.execute("ALTER TABLE annotations ADD COLUMN author TEXT")
+    if "ext_id" not in cols:      # 从老师交回的批注文件导入时的原编号，重复导入不会多出来
+        con.execute("ALTER TABLE annotations ADD COLUMN ext_id TEXT")
 
 
 def norm(t):
@@ -135,7 +140,7 @@ def anno_payload(a):
             "quote": a["quote"], "prefix": a["prefix"] or "", "suffix": a["suffix"] or "",
             "rects": _j(a["rects"], []), "seg_ids": _j(a["seg_ids"], []), "kind": a["kind"] or "other",
             "note": a["note"] or "", "status": a["status"], "origin_id": a["origin_id"], "carry": a["carry"],
-            "prev_text": a["prev_text"], "created_at": a["created_at"], "updated_at": a["updated_at"]}
+            "prev_text": a["prev_text"], "author": a["author"] or "", "created_at": a["created_at"], "updated_at": a["updated_at"]}
 
 
 def round_payload(r):
@@ -270,10 +275,10 @@ def new_round(con, rid, body, pdf_dir):
             rects += _j(s[side + "_rects"], [])
         carried[how] += 1
         con.execute("INSERT INTO annotations(review_id, round_id, no, side, page, quote, prefix, suffix, rects, seg_ids, kind, note, "
-                    "status, origin_id, carry, prev_text, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "status, origin_id, carry, prev_text, author, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (rid, rnd, a["no"], side, rects[0][0] if rects else a["page"], a["quote"], a["prefix"], a["suffix"],
                      json.dumps(rects), json.dumps([s["id"] for s in segs]), a["kind"], a["note"], "open", a["id"], how,
-                     old_text or None, t, t))
+                     old_text or None, a["author"], t, t))
     out = review_payload(con, rid, n)
     out["carried"] = carried
     return out
@@ -324,6 +329,69 @@ def update_annotation(con, aid, body):
     return p
 
 
+# --------------------------------------------------------------------------- 导入老师交回的批注
+
+FEEDBACK_FORMAT = "paper-workbench/review-feedback"
+
+
+def _rect(r):
+    try:
+        p, l, t, rr, b = int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4])
+    except (TypeError, ValueError, IndexError):
+        return None
+    c = lambda v: max(0.0, min(1.0, round(v, 4)))
+    return [max(0, p), c(l), c(t), c(rr), c(b)]
+
+
+def import_feedback(con, rid, body):
+    """老师在分享页里写的批注（导出成 JSON 文件交回来），并进对应那一轮。同一条重复导入只会更新。"""
+    if not isinstance(body, dict) or body.get("format") != FEEDBACK_FORMAT:
+        raise ReviewError(400, "这不是分享页导出的批注文件")
+    get_review_row(con, rid)
+    src = body.get("source") or {}
+    rnd = None
+    if src.get("round_id"):
+        rnd = con.execute("SELECT * FROM review_rounds WHERE id=? AND review_id=?", (src.get("round_id"), rid)).fetchone()
+    if not rnd and src.get("round"):
+        rnd = con.execute("SELECT * FROM review_rounds WHERE review_id=? AND n=?", (rid, src.get("round"))).fetchone()
+    if not rnd:
+        raise ReviewError(400, "这份批注对应的轮次不在这份审阅里。请切换到老师看的那份审阅再导入。")
+    seg_ids = {r["id"] for r in con.execute("SELECT id FROM review_segs WHERE round_id=?", (rnd["id"],))}
+    reviewer = (body.get("reviewer") or "").strip()[:40] or "老师"
+    rkey = re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("reviewer_id") or ""))[:40] or "r"
+    added = updated = 0
+    t = now()
+    for x in body.get("notes") or []:
+        if not isinstance(x, dict):
+            continue
+        xid = re.sub(r"[^A-Za-z0-9_-]", "", str(x.get("id") or ""))[:40]
+        if not xid:
+            continue
+        ext = rkey + ":" + xid
+        side = "zh" if x.get("side") == "zh" else "en"
+        rects = [r for r in (_rect(r) for r in (x.get("rects") or [])[:40]) if r]
+        sids = [int(i) for i in (x.get("seg_ids") or []) if isinstance(i, int) and i in seg_ids]
+        quote = norm(x.get("quote") or "")[:4000] or "（第 %d 页的框选区域）" % ((rects[0][0] + 1) if rects else 1)
+        kind = x.get("kind") if x.get("kind") in KINDS else "other"
+        note = (x.get("note") or "").strip()[:8000]
+        if x.get("reply_to"):
+            note = "回复 A%s：%s" % (re.sub(r"\D", "", str(x.get("reply_to")))[:6], note)
+        old = con.execute("SELECT id FROM annotations WHERE round_id=? AND ext_id=?", (rnd["id"], ext)).fetchone()
+        if old:
+            con.execute("UPDATE annotations SET side=?, page=?, quote=?, rects=?, seg_ids=?, kind=?, note=?, author=?, updated_at=? WHERE id=?",
+                        (side, rects[0][0] if rects else None, quote, json.dumps(rects), json.dumps(sids), kind, note, reviewer, t, old["id"]))
+            updated += 1
+            continue
+        no = (con.execute("SELECT MAX(no) FROM annotations WHERE review_id=?", (rid,)).fetchone()[0] or 0) + 1
+        con.execute("INSERT INTO annotations(review_id, round_id, no, side, page, quote, prefix, suffix, rects, seg_ids, kind, note, "
+                    "status, author, ext_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (rid, rnd["id"], no, side, rects[0][0] if rects else None, quote, "", "", json.dumps(rects), json.dumps(sids),
+                     kind, note, "open", reviewer, ext, t, t))
+        added += 1
+    con.execute("UPDATE reviews SET updated_at=? WHERE id=?", (t, rid))
+    return {"ok": True, "added": added, "updated": updated, "reviewer": reviewer, "round": rnd["n"]}
+
+
 # --------------------------------------------------------------------------- 审阅包
 
 def _quote_block(text):
@@ -356,6 +424,9 @@ def build_pack(con, rid, n=None, include_all=False):
     L.append("> 2. 先判断我的意见是否成立：成立就修改英文；不成立请说明理由，不要硬改；")
     L.append("> 3. 按编号回复，格式为「A3：改了什么 / 为什么 / 中文稿是否需要同步重译」。")
     L.append("> 带「历史」的条目在之前的轮次提过，请参考当时的情况，避免重复同样的改法。")
+    others = sorted({a["author"] for a in annos if a["author"]})
+    if others:
+        L.append("> 标着「来自%s」的是%s直接在稿子上写的批注，优先处理，并在回复里单独列出。" % ("/".join(others), "、".join(others)))
     L.append("")
     L.append("- 英文 PDF：%s" % en_name)
     L.append("- 中文 PDF：%s" % zh_name)
@@ -371,6 +442,8 @@ def build_pack(con, rid, n=None, include_all=False):
         sec = next((s["section"] for s in ss if s["section"]), "")
         pg = (a["page"] + 1) if a["page"] is not None else None
         head = "## A%d · %s" % (a["no"], KINDS.get(a["kind"] or "other", "其他"))
+        if a["author"]:
+            head += " · 来自%s" % a["author"]
         bits = []
         if sec:
             bits.append("§ " + sec)
@@ -382,7 +455,7 @@ def build_pack(con, rid, n=None, include_all=False):
             head += " · " + " · ".join(bits)
         L.append(head)
         L.append("")
-        L.append("**我选中的%s**：「%s」" % (SIDE[a["side"]], a["quote"]))
+        L.append("**%s选中的%s**：「%s」" % (a["author"] or "我", SIDE[a["side"]], a["quote"]))
         L.append("")
         if en:
             L.append("**所在英文句**：")
@@ -395,7 +468,8 @@ def build_pack(con, rid, n=None, include_all=False):
         if not en and not zh:
             L.append("（这段文字没有对应到正文句子，可能在公式、图表或页眉里，请按选中的原文和页码查找。）")
             L.append("")
-        L.append("**我的批注**：" + (a["note"] or "（没写说明，请根据选中的文字判断哪里不妥）"))
+        who = ("%s的批注" % a["author"]) if a["author"] else "我的批注"
+        L.append("**%s**：" % who + (a["note"] or "（没写说明，请根据选中的文字判断哪里不妥）"))
         L.append("")
         hist = history_of(con, a)
         if hist or a["carry"]:
@@ -457,6 +531,8 @@ def route(con, method, parts, q, read_body, pdf_dir, export_dir, safe_filename):
             get_review_row(con, rid)
             con.execute("DELETE FROM reviews WHERE id=?", (rid,))
             return {"ok": True}
+    elif sub == ["feedback"] and method == "POST":
+        return import_feedback(con, rid, read_body())
     elif sub == ["rounds"] and method == "POST":
         return new_round(con, rid, read_body(), pdf_dir)
     elif sub == ["rename"] and method == "POST":

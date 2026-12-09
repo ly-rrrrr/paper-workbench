@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<meta name="claude:search" content="一份论文初稿的审阅页：逐页显示论文 PDF，正文上用粉色高亮标出作者的批注，读者也可以点选句子或框选区域写自己的批注、回复作者的批注，再导出成文件交回。可以切换英文稿、中文稿或左右对照。像 Word 的审阅视图或 PDF 批注。">
+<style>
+/* VOICE  安静、可读，像打印出来交给导师的批注稿：纸面为主，界面退后
+   IDEA   一叠论文校样，页边贴着编号便签（A1、A2…），右侧是便签清单
+   PICTURE 论文页面本身就是主图，粉色高亮 + 页边编号气泡
+   COLOUR 草莓牛奶底 #FFF7F4，墨色 #2D2430，强调 #C23B66；夜间同一套色压暗
+   TYPE   系统中文无衬线做界面，衬线体做引文；LAYOUT 页面栏 + 批注栏，窄屏批注收进底部抽屉 */
+:root{color-scheme:light dark;
+  --bg:light-dark(#FFF7F4,#1C171D);--surface:light-dark(#FFFFFF,#262028);--ink:light-dark(#2D2430,#F3E9EE);
+  --muted:light-dark(#6E6170,#B7A8B5);--line:light-dark(#F1DEDF,#3A3039);--accent:light-dark(#C23B66,#F07AA0);
+  --accent-ink:light-dark(#9C2C50,#FFB3CA);--pink:light-dark(#FFE4EB,#4A2534);--pink-0:light-dark(#FFEEF3,#33222B);
+  --green:light-dark(#22665A,#8FD3BF);--green-bg:light-dark(#E3F3EE,#1E3A33);--warn:light-dark(#855B00,#F0C76A);--warn-bg:light-dark(#FFF0D1,#3D3116);
+  --paper-shadow:light-dark(0 1px 2px rgba(80,40,60,.10),0 1px 2px rgba(0,0,0,.6));
+  --sans:'PingFang SC','Noto Sans SC','Microsoft YaHei','Hiragino Sans GB',system-ui,sans-serif;
+  --serif:'Source Serif 4','Songti SC','Noto Serif SC','SimSun',Georgia,serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--sans);overflow-x:clip}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.head{padding:28px max(4vw,16px) 18px;max-width:1500px;margin:0 auto}
+.kicker{font-size:13px;color:var(--accent-ink);font-weight:600}
+h1{margin:4px 0 6px;font:600 clamp(24px,3vw,34px)/1.2 var(--serif);text-wrap:balance}
+.meta{color:var(--muted);font-size:14px;display:flex;flex-wrap:wrap;gap:4px 14px}
+.meta b{color:var(--ink);font-weight:600}
+.letter{margin:16px 0 0;padding:14px 18px;border-radius:14px;background:var(--surface);border:1px solid var(--line);max-width:860px;white-space:pre-wrap;font-size:15px}
+.letter::before{content:'作者的话';display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.work{position:sticky;top:0;height:100vh;height:100dvh;display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px max(2vw,12px);background:var(--surface);border-bottom:1px solid var(--line)}
+.seg{display:inline-flex;padding:3px;border-radius:999px;background:var(--pink-0);gap:2px}
+.seg button{border:0;background:transparent;padding:7px 14px;border-radius:999px;cursor:pointer;color:var(--muted);min-height:34px}
+.seg button[aria-pressed=true]{background:var(--surface);color:var(--accent-ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.bar .sp{flex:1}
+.zoom{display:inline-flex;align-items:center;gap:2px}
+.zoom button,.listbtn{border:1px solid var(--line);background:var(--surface);border-radius:999px;min-width:36px;min-height:34px;cursor:pointer;padding:0 10px}
+.zoom span{min-width:48px;text-align:center;font-size:13px;color:var(--muted)}
+.listbtn{display:none;font-weight:600;color:var(--accent-ink)}
+.grid{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);min-height:0}
+.docs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);min-height:0}
+.pane{overflow:auto;padding:18px max(2vw,12px) 40vh;scroll-behavior:smooth}
+.pane+.pane{border-left:1px solid var(--line)}
+.colname{position:sticky;top:-18px;z-index:3;margin:-18px calc(-1*max(2vw,12px)) 14px;padding:8px max(2vw,12px);background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(4px);font-size:13px;color:var(--muted);display:flex;gap:8px}
+.colname b{color:var(--ink)}
+.colname span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pages{margin:0 auto;width:calc(var(--z,1)*100%);max-width:calc(var(--z,1)*1000px);display:flex;flex-direction:column;gap:16px}
+.pg{position:relative;background:#fff;box-shadow:var(--paper-shadow);border-radius:2px}
+.pg img{display:block;width:100%;height:100%}
+.pno{position:absolute;right:8px;bottom:6px;font-size:11px;color:#8a7a88;background:rgba(255,255,255,.85);padding:0 6px;border-radius:6px}
+.bx{position:absolute;inset:0;pointer-events:none}
+.b{position:absolute;border-radius:2px}
+.b.hl{background:rgba(240,110,150,.22);border-bottom:2px solid rgba(194,59,102,.8);mix-blend-mode:multiply;pointer-events:auto;cursor:pointer}
+.b.tw{border:1px dashed rgba(194,59,102,.5)}
+.b.done.hl{background:rgba(120,180,160,.16);border-bottom-color:rgba(44,122,105,.6)}
+.b.done.tw{border-color:rgba(44,122,105,.4)}
+.b.on.hl{background:rgba(240,110,150,.40);box-shadow:0 0 0 1px rgba(194,59,102,.8)}
+.b.on.tw{border-color:rgba(194,59,102,.95);background:rgba(255,228,235,.45);mix-blend-mode:multiply}
+.b.tag{pointer-events:auto;cursor:pointer;padding:0 5px;border-radius:6px;background:#C23B66;color:#fff;font:600 10px/15px var(--sans);white-space:nowrap;transform:translateY(-1px)}
+.b.tag.r{transform:translate(-100%,-1px)}
+.b.tag.done{background:#2C7A69}
+.b.tag.on{box-shadow:0 0 0 2px #FFE4EB}
+.side{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:var(--surface)}
+.side h2{margin:0;font-size:15px;padding:12px 16px 8px;display:flex;align-items:center;gap:8px}
+.side h2 small{font-weight:400;color:var(--muted);font-size:13px}
+.side h2 .x{margin-left:auto;display:none;border:0;background:var(--pink-0);border-radius:999px;width:36px;height:36px;cursor:pointer}
+.list{overflow:auto;padding:4px 12px 30vh;display:flex;flex-direction:column;gap:10px}
+.card{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--surface);cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.card:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.card.on{border-color:var(--accent);box-shadow:0 0 0 3px var(--pink)}
+.ch{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}
+.no{background:var(--accent);color:#fff;font-weight:700;border-radius:7px;padding:0 7px;font-size:12px;line-height:20px}
+.card.done .no{background:#2C7A69}
+.chip{border-radius:999px;padding:1px 9px;background:var(--pink-0);color:var(--accent-ink);font-size:12px;line-height:20px}
+.chip.st-done{background:var(--green-bg);color:var(--green)}
+.chip.st-dropped{background:var(--warn-bg);color:var(--warn)}
+.where{margin-left:auto;white-space:nowrap}
+.q{margin:8px 0 6px;font:15px/1.65 var(--serif);color:var(--ink);border-left:3px solid var(--pink);padding-left:10px}
+.note{margin:0;white-space:pre-wrap;font-size:15px}
+.note.none{color:var(--muted);font-size:13.5px}
+details{margin-top:8px;font-size:13.5px;color:var(--muted)}
+summary{cursor:pointer;color:var(--accent-ink);width:max-content}
+details p{margin:6px 0 0;font:14px/1.65 var(--serif);color:var(--ink)}
+details p i{font:normal 12px var(--sans);color:var(--muted);display:block}
+.empty{color:var(--muted);text-align:center;padding:40px 16px}
+.foot{font-size:12px;color:var(--muted);text-align:center;padding:12px}
+.b.me.hl{background:rgba(90,110,220,.18);border-bottom:2px solid rgba(70,90,200,.85)}
+.b.me.on.hl{background:rgba(90,110,220,.34);box-shadow:0 0 0 1px rgba(70,90,200,.85)}
+.b.me.tag{background:#4A5BC4}
+.b.hv{background:rgba(255,214,90,.38);mix-blend-mode:multiply}
+.b.draft{background:rgba(90,110,220,.22);border:1.5px solid rgba(70,90,200,.9);mix-blend-mode:multiply}
+.writing .pg{cursor:crosshair;touch-action:pan-y}
+.writing .b{pointer-events:none!important}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:999px;min-height:36px;padding:0 14px;cursor:pointer;font-weight:600;color:var(--ink)}
+.btn.pri{background:#4A5BC4;border-color:#4A5BC4;color:#fff}
+.btn.acc{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn[aria-pressed=true]{background:#E6E9FB;border-color:#4A5BC4;color:#2E3A8C}
+.btn:disabled{opacity:.5;cursor:default}
+.invite{margin:14px 0 0;padding:12px 16px;border-radius:14px;background:light-dark(#EEF0FC,#22263F);color:light-dark(#2E3A8C,#C9D0FF);max-width:860px;font-size:14.5px}
+.hint{display:none;padding:7px max(2vw,12px);background:light-dark(#EEF0FC,#22263F);color:light-dark(#2E3A8C,#C9D0FF);font-size:13.5px;border-bottom:1px solid var(--line)}
+.writing .hint{display:block}
+.card.me{border-color:light-dark(#CBD1F5,#3A4170)}
+.card.me .no{background:#4A5BC4}
+.card.me.on{border-color:#4A5BC4;box-shadow:0 0 0 3px light-dark(#E6E9FB,#2A3054)}
+.by{font-size:12px;color:light-dark(#2E3A8C,#C9D0FF);font-weight:600}
+.acts{display:flex;gap:6px;margin-top:8px}
+.acts button{border:0;background:transparent;color:var(--accent-ink);cursor:pointer;padding:4px 6px;font-size:13px;border-radius:8px}
+.acts button:hover{background:var(--pink-0)}
+.card.me .acts button{color:light-dark(#2E3A8C,#C9D0FF)}
+.reply{margin-top:8px;padding:8px 10px;border-radius:10px;background:light-dark(#EEF0FC,#22263F);font-size:14px}
+.reply .by{display:block;margin-bottom:2px}
+.reply p{margin:0;white-space:pre-wrap}
+.ed{position:fixed;z-index:30;width:min(400px,calc(100vw - 24px));background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:0 18px 50px rgba(30,20,60,.25);display:flex;flex-direction:column;gap:10px}
+.ed .q{margin:0;max-height:5.2em;overflow:hidden;font-size:14px}
+.ed textarea,.ed input{width:100%;font:16px/1.5 var(--sans);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.ed textarea{min-height:90px;resize:vertical}
+.kinds{display:flex;flex-wrap:wrap;gap:6px}
+.kinds button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 12px;cursor:pointer;font-size:13px;min-height:32px}
+.kinds button[aria-pressed=true]{background:#E6E9FB;border-color:#4A5BC4;color:#2E3A8C;font-weight:600}
+.row{display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.row label{margin-right:auto;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.row label input{width:9em;padding:5px 8px;font-size:14px}
+.modal{position:fixed;inset:0;z-index:40;background:rgba(30,20,40,.35);display:flex;align-items:center;justify-content:center;padding:16px}
+.modal>div{background:var(--surface);border-radius:20px;padding:22px;max-width:520px;width:100%;display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - 32px);overflow:auto}
+.modal h3{margin:0;font-size:18px}
+.modal p{margin:0}
+.modal textarea{width:100%;height:120px;font:12px/1.4 ui-monospace,monospace;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--bg);color:var(--ink)}
+.ok{color:var(--green);font-weight:600}
+@media (max-width:900px){.ed{left:12px!important;right:12px;bottom:12px;top:auto!important;width:auto}}
+@media (max-width:900px){
+  .work{position:static;height:auto}
+  .grid{display:block}
+  .pane{overflow:visible;padding-bottom:40px}
+  .colname{top:0;margin-top:0}
+  .bar{position:sticky;top:0;z-index:5}
+  .listbtn{display:inline-block}
+  .pair-btn{display:none}
+  .side{position:fixed;left:0;right:0;bottom:0;z-index:10;max-height:70vh;border:0;border-top:1px solid var(--line);border-radius:18px 18px 0 0;box-shadow:0 -8px 30px rgba(60,20,40,.18);transform:translateY(105%);transition:transform .25s}
+  .side.open{transform:none}
+  .side h2 .x{display:inline-block}
+  .list{padding-bottom:24px}
+}
+@media (prefers-reduced-motion:reduce){.pane{scroll-behavior:auto}.side{transition:none}}
+</style>
+</head>
+<body>
+<header class="head">
+  <div class="kicker">论文初稿 · 审阅批注</div>
+  <h1 id="title"></h1>
+  <div class="meta" id="meta"></div>
+  <p class="letter" id="letter" hidden></p>
+  <p class="invite" id="invite">您可以直接在稿子上写批注：点上方工具栏的<b>「写批注」</b>，单击一句话选中整句，或按住鼠标拖动框选公式、图表等任意区域。也可以在我的批注下点「回复」。写完点<b>「交回批注」</b>，把生成的文件发回给我就行。批注自动保存在这台电脑的浏览器里，关掉页面再打开还在。</p>
+</header>
+<section class="work" aria-label="论文与批注">
+  <div class="bar">
+    <div class="seg" role="group" aria-label="显示哪一份稿子" id="modes"></div>
+    <div class="seg" role="group" aria-label="筛选批注" id="filters">
+      <button type="button" data-f="all" aria-pressed="true">全部批注</button>
+      <button type="button" data-f="open" aria-pressed="false">只看待处理</button>
+    </div>
+    <button type="button" class="btn" id="writebtn" aria-pressed="false">✎ 写批注</button>
+    <button type="button" class="btn pri" id="outbtn">交回批注</button>
+    <span class="sp"></span>
+    <div class="zoom" role="group" aria-label="缩放">
+      <button type="button" data-z="-1" aria-label="缩小">−</button><span id="zv">100%</span><button type="button" data-z="1" aria-label="放大">+</button>
+    </div>
+    <button type="button" class="listbtn" id="listbtn" aria-controls="side">批注</button>
+  </div>
+  <div class="hint" id="hint">写批注中：单击一句选中整句；按住拖动框选任意区域（公式、图表、整段）。按 Esc 或再点「写批注」退出。</div>
+  <div class="grid">
+    <div class="docs" id="docs"></div>
+    <aside class="side" id="side" aria-label="批注列表">
+      <h2>批注 <small id="cnt"></small><button type="button" class="x" id="closeside" aria-label="收起批注列表">✕</button></h2>
+      <div class="list" id="list"></div>
+    </aside>
+  </div>
+</section>
+<p class="foot">由「论文手搓工作台」导出，稿子是导出那一刻的快照。您写的批注只保存在您自己的浏览器里，点「交回批注」才会生成文件。</p>
+<script id="pw-data" type="application/json">__SHARE_DATA__</script>
+<script>
+{
+  const D = JSON.parse(document.getElementById('pw-data').textContent);
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const NAME = { en: '英文稿', zh: '中文稿' };
+  const KINDS = [['wording', '措辞'], ['logic', '逻辑'], ['term', '术语'], ['cite', '引用'], ['question', '疑问'], ['other', '其他']];
+  const KIND_NAME = Object.fromEntries(KINDS);
+  const sides = ['en', 'zh'].filter(s => D.sides[s]);
+  const SEGS = D.segs || [];
+  const SEG = Object.fromEntries(SEGS.map(s => [s.id, s]));
+  const rectsOf = (s, side) => (side === 'en' ? s.er : s.zr) || [];
+  let canStore = true;
+  const mem = (k, v) => { try { if (v === undefined) return localStorage.getItem('pwshare:' + k); localStorage.setItem('pwshare:' + k, v); } catch (e) { canStore = false; return null; } };
+  const S = { mode: sides.includes(mem('mode')) || (mem('mode') === 'pair' && sides.length > 1) ? mem('mode') : sides[0], filter: 'all', on: null, z: 1, write: false };
+  const narrow = () => matchMedia('(max-width:900px)').matches;
+  const smooth = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+
+  // ---- 读者自己写的批注：存在这台电脑的浏览器里
+  const src = D.source || {};
+  const FBKEY = 'fb:' + [src.review_id, src.round_id, D.stamp || D.exported].join('-');
+  const rid = () => Math.random().toString(36).slice(2, 10);
+  let FB = null;
+  try { FB = JSON.parse(mem(FBKEY) || 'null'); } catch (e) { FB = null; }
+  if (!FB || !Array.isArray(FB.notes)) FB = { reviewer: mem('reviewer') || '', rid: mem('rid') || rid(), notes: [], seq: 0, sent: '' };
+  if (!mem('rid')) mem('rid', FB.rid);
+  const sig = () => JSON.stringify(FB.notes.map(n => [n.id, n.note, n.kind, n.rects]));
+  function saveFB() { mem(FBKEY, JSON.stringify(FB)); renderCounts(); }
+
+  // ---- 顶部
+  $('#title').textContent = D.title;
+  function renderCounts() {
+    const open = D.annos.filter(a => a.status === 'open').length;
+    const mine = FB.notes.length;
+    $('#meta').innerHTML = [
+      '第 ' + esc(D.round) + ' 轮审阅',
+      '<span><b>' + D.annos.length + '</b> 条作者批注' + (open && open < D.annos.length ? '，其中 ' + open + ' 条待处理' : '') + '</span>',
+      mine ? '<span>您写了 <b>' + mine + '</b> 条</span>' : '',
+      D.exported ? '导出于 ' + esc(D.exported) : ''
+    ].filter(Boolean).map(x => '<span>' + x + '</span>').join('');
+    $('#outbtn').textContent = mine ? '交回批注 · ' + mine : '交回批注';
+  }
+  if (D.letter) { $('#letter').textContent = D.letter; $('#letter').hidden = false; }
+  if (!D.annos.some(a => a.status !== 'open')) $('#filters').hidden = true;
+  if (!SEGS.length) $('#invite').hidden = $('#writebtn').hidden = $('#outbtn').hidden = true;
+
+  const modes = sides.map(s => [s, NAME[s]]);
+  if (sides.length > 1) modes.push(['pair', '中英对照']);
+  $('#modes').innerHTML = modes.map(m => '<button type="button" data-m="' + m[0] + '"' + (m[0] === 'pair' ? ' class="pair-btn"' : '') + '>' + m[1] + '</button>').join('');
+  if (modes.length < 2) $('#modes').hidden = true;
+
+  // ---- 页面
+  function pagesHtml(side) {
+    const s = D.sides[side];
+    return '<div class="pane" data-side="' + side + '"><div class="colname"><b>' + NAME[side] + '</b><span>' + esc(s.name || '') + '</span></div><div class="pages">' +
+      s.pages.map((p, i) => '<div class="pg" data-side="' + side + '" data-page="' + i + '" style="aspect-ratio:' + p.w + '/' + p.h + '">' +
+        '<img alt="' + NAME[side] + '第 ' + (i + 1) + ' 页" loading="lazy" decoding="async" draggable="false" src="' + esc(p.src) + '"><div class="bx"></div><span class="pno">' + (i + 1) + ' / ' + s.pages.length + '</span></div>').join('') +
+      '</div></div>';
+  }
+  $('#docs').innerHTML = sides.map(pagesHtml).join('');
+
+  function shown(side) { return S.mode === 'pair' && !narrow() ? true : S.mode === side || (S.mode === 'pair' && side === sides[0]); }
+  function visible(a) { return S.filter === 'all' || a.status === 'open'; }
+  // 一条批注画在哪一栏：选的那一栏没导出时，画到另一栏的对应句子上
+  function placeA(a) { return a.rects.length && D.sides[a.side] ? [a.side, a.rects, a.twin, a.other] : [a.other, a.twin, [], a.side]; }
+  function placeN(n) {
+    if (D.sides[n.side] && n.rects.length) return [n.side, n.rects];
+    const other = n.side === 'en' ? 'zh' : 'en', rs = [];
+    n.seg_ids.forEach(i => { const s = SEG[i]; if (s) rectsOf(s, other).forEach(r => rs.push(r)); });
+    return [other, rs];
+  }
+
+  function box(side, r, cls, key) {
+    const host = $('.pg[data-side="' + side + '"][data-page="' + r[0] + '"] .bx');
+    if (!host) return null;
+    const b = document.createElement('div');
+    b.className = 'b ' + cls;
+    b.style.left = r[1] * 100 + '%'; b.style.top = r[2] * 100 + '%';
+    if (!/tag/.test(cls)) { b.style.width = (r[3] - r[1]) * 100 + '%'; b.style.height = (r[4] - r[2]) * 100 + '%'; }
+    if (key != null) b.dataset.key = key;
+    host.appendChild(b);
+    return b;
+  }
+  function tag(side, r, cls, key, text) {
+    const right = r[1] > .5;
+    const t = box(side, [r[0], right ? .988 : .012, r[2]], 'tag' + (right ? ' r' : '') + cls, key);
+    if (t) t.textContent = text;
+  }
+  function paint() {
+    $$('.bx').forEach(x => { x.innerHTML = ''; });
+    D.annos.filter(visible).forEach(a => {
+      const key = 'a' + a.no;
+      const st = (a.status === 'open' ? '' : ' done') + (key === S.on ? ' on' : '');
+      const [side, main, twin, other] = placeA(a);
+      if (!D.sides[side]) return;
+      main.forEach((r, i) => { box(side, r, 'hl' + st, key); if (!i) tag(side, r, st, key, 'A' + a.no); });
+      if (D.sides[other]) twin.forEach(r => box(other, r, 'tw' + st, key));
+    });
+    FB.notes.filter(n => !n.reply_to).forEach(n => {
+      const key = 'n' + n.id, st = ' me' + (key === S.on ? ' on' : '');
+      const [side, rs] = placeN(n);
+      rs.forEach((r, i) => { box(side, r, 'hl' + st, key); if (!i) tag(side, r, st, key, 'T' + n.n); });
+    });
+    if (DRAFT) DRAFT.rects.forEach(r => box(DRAFT.side, r, 'draft'));
+  }
+
+  // ---- 批注列表
+  const posA = a => { const r = placeA(a)[1][0]; return r ? r[0] + r[2] : 1e6 + a.no; };
+  const posN = n => { const r = placeN(n)[1][0]; return r ? r[0] + r[2] : 1e6 + n.n; };
+  function whereText(side, r, sec) {
+    return [sec ? '§ ' + sec : '', r ? NAME[side].slice(0, 2) + ' 第 ' + (r[0] + 1) + ' 页' : ''].filter(Boolean).join(' · ');
+  }
+  function sentences(segIds) {
+    const ss = segIds.map(i => SEG[i]).filter(Boolean);
+    return { en: ss.map(s => s.en).filter(Boolean).join(' '), zh: ss.map(s => s.zh).filter(Boolean).join(''), sec: (ss.find(s => s.s) || {}).s || '' };
+  }
+  function fullSent(en, zh) {
+    return en || zh ? '<details><summary>看整句</summary>' + (en ? '<p><i>英文</i>' + esc(en) + '</p>' : '') + (zh ? '<p><i>中文</i>' + esc(zh) + '</p>' : '') + '</details>' : '';
+  }
+  function cardA(a) {
+    const [side, main] = placeA(a);
+    const key = 'a' + a.no;
+    const st = a.status === 'open' ? '' : '<span class="chip st-' + a.status + '">' + esc(a.status_name) + '</span>';
+    let more = fullSent(a.en, a.zh);
+    if (a.history && a.history.length) more += '<details><summary>之前轮次</summary>' + a.history.map(h => '<p><i>第 ' + esc(h.round) + ' 轮</i>' + esc(h.note || '（当时没写说明）') + '</p>').join('') + '</details>';
+    const replies = FB.notes.filter(n => n.reply_to === a.no).map(n =>
+      '<div class="reply" data-nid="' + n.id + '"><span class="by">' + esc(FB.reviewer || '您') + '的回复</span><p>' + esc(n.note) + '</p>' +
+      '<div class="acts"><button type="button" data-act="edit" data-nid="' + n.id + '">修改</button><button type="button" data-act="del" data-nid="' + n.id + '">删除</button></div></div>').join('');
+    return '<article class="card' + (a.status === 'open' ? '' : ' done') + (key === S.on ? ' on' : '') + '" data-key="' + key + '" tabindex="0">' +
+      '<div class="ch"><span class="no">A' + a.no + '</span>' + (a.author ? '<span class="by">' + esc(a.author) + '</span>' : '') +
+      '<span class="chip">' + esc(a.kind_name) + '</span>' + st + '<span class="where">' + esc(whereText(side, main[0], a.section)) + '</span></div>' +
+      '<blockquote class="q">' + esc(a.quote) + '</blockquote>' +
+      (a.note ? '<p class="note">' + esc(a.note) + '</p>' : '<p class="note none">（没写说明，只标出了这句）</p>') + more + replies +
+      (SEGS.length ? '<div class="acts"><button type="button" data-act="reply" data-no="' + a.no + '">回复</button></div>' : '') + '</article>';
+  }
+  function cardN(n) {
+    const [side, rs] = placeN(n);
+    const key = 'n' + n.id, t = sentences(n.seg_ids);
+    return '<article class="card me' + (key === S.on ? ' on' : '') + '" data-key="' + key + '" tabindex="0">' +
+      '<div class="ch"><span class="no">T' + n.n + '</span><span class="by">' + esc(FB.reviewer || '您') + '</span><span class="chip">' + esc(KIND_NAME[n.kind] || '其他') + '</span>' +
+      '<span class="where">' + esc(whereText(side, rs[0], t.sec)) + '</span></div>' +
+      '<blockquote class="q">' + esc(n.quote || '（框选的区域）') + '</blockquote>' +
+      (n.note ? '<p class="note">' + esc(n.note) + '</p>' : '<p class="note none">（没写说明）</p>') + fullSent(t.en, t.zh) +
+      '<div class="acts"><button type="button" data-act="edit" data-nid="' + n.id + '">修改</button><button type="button" data-act="del" data-nid="' + n.id + '">删除</button></div></article>';
+  }
+  function renderList() {
+    const items = D.annos.filter(visible).map(a => [posA(a), cardA(a)])
+      .concat(FB.notes.filter(n => !n.reply_to).map(n => [posN(n), cardN(n)]))
+      .sort((x, y) => x[0] - y[0]);
+    $('#cnt').textContent = items.length + ' 条';
+    $('#listbtn').textContent = '批注 ' + items.length;
+    $('#list').innerHTML = items.length ? items.map(x => x[1]).join('') : '<p class="empty">还没有批注。点「写批注」，在稿子上单击一句或框选一块区域就能写。</p>';
+    const on = S.on && $('.card[data-key="' + S.on + '"]');
+    if (on) on.classList.add('on');
+  }
+
+  function layout() {
+    $$('#modes [data-m]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === S.mode)));
+    $$('.pane').forEach(p => { p.hidden = !shown(p.dataset.side); });
+  }
+
+  function focus(key, scrollPage, scrollCard) {
+    S.on = key;
+    paint();
+    $$('.card').forEach(c => c.classList.toggle('on', c.dataset.key === key));
+    if (scrollPage) {
+      const a = key[0] === 'a' ? D.annos.find(x => 'a' + x.no === key) : null;
+      const n = key[0] === 'n' ? FB.notes.find(x => 'n' + x.id === key) : null;
+      const w = a ? placeA(a)[0] : n ? placeN(n)[0] : null;
+      if (w && !shown(w)) { S.mode = w; layout(); }
+      const seen = new Set();
+      $$('.b.on:not(.tag)').forEach(b => {
+        const pane = b.closest('.pane');
+        if (pane.hidden || seen.has(pane)) return;
+        seen.add(pane);
+        b.scrollIntoView({ block: 'center', behavior: smooth() });
+      });
+    }
+    if (scrollCard) { const c = $('.card[data-key="' + key + '"]'); if (c) c.scrollIntoView({ block: 'nearest', behavior: smooth() }); }
+  }
+
+  // ---- 写批注：单击选整句，拖动框选
+  let DRAFT = null, drag = null;
+  function setWrite(on) {
+    S.write = on;
+    document.body.classList.toggle('writing', on);
+    $('#writebtn').setAttribute('aria-pressed', String(on));
+    if (!on) { clearHover(); }
+  }
+  function ptIn(pg, e) {
+    const rc = pg.getBoundingClientRect();
+    return { x: Math.max(0, Math.min(1, (e.clientX - rc.left) / rc.width)), y: Math.max(0, Math.min(1, (e.clientY - rc.top) / rc.height)) };
+  }
+  function segAt(side, page, p) {
+    const pad = .004;
+    let best = null, area = 9;
+    SEGS.forEach(s => rectsOf(s, side).forEach(r => {
+      if (r[0] !== page || p.x < r[1] - pad || p.x > r[3] + pad || p.y < r[2] - pad || p.y > r[4] + pad) return;
+      const ar = (r[3] - r[1]) * (r[4] - r[2]);
+      if (ar < area) { area = ar; best = s; }
+    }));
+    return best;
+  }
+  function segsIn(side, rect) {
+    return SEGS.filter(s => rectsOf(s, side).some(r => {
+      if (r[0] !== rect[0]) return false;
+      const w = Math.min(r[3], rect[3]) - Math.max(r[1], rect[1]), h = Math.min(r[4], rect[4]) - Math.max(r[2], rect[2]);
+      return w > 0 && h > 0 && w * h >= .3 * (r[3] - r[1]) * (r[4] - r[2]);
+    }));
+  }
+  const textOf = (ss, side) => ss.map(s => s[side]).filter(Boolean).join(side === 'en' ? ' ' : '');
+  let hoverSeg = null;
+  function clearHover() { $$('.b.hv').forEach(b => b.remove()); hoverSeg = null; }
+  function showHover(side, s) {
+    if (hoverSeg === s) return;
+    clearHover(); hoverSeg = s;
+    if (s) rectsOf(s, side).forEach(r => box(side, r, 'hv'));
+  }
+  function q4(v) { return Math.round(v * 10000) / 10000; }
+
+  document.addEventListener('pointerdown', e => {
+    if (!S.write || e.button !== 0) return;
+    const pg = e.target.closest('.pg');
+    if (!pg || e.target.closest('.ed')) return;
+    if (e.pointerType === 'mouse' || e.pointerType === 'pen') e.preventDefault();
+    drag = { pg, side: pg.dataset.side, page: +pg.dataset.page, p0: ptIn(pg, e), x: e.clientX, y: e.clientY, type: e.pointerType, el: null };
+  });
+  document.addEventListener('pointermove', e => {
+    if (!S.write) return;
+    if (drag && drag.type !== 'touch') {
+      const p = ptIn(drag.pg, e);
+      if (!drag.el && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 6) { clearHover(); drag.el = box(drag.side, [drag.page, 0, 0, 0, 0], 'draft'); }
+      if (drag.el) {
+        const l = Math.min(p.x, drag.p0.x), t = Math.min(p.y, drag.p0.y);
+        drag.el.style.left = l * 100 + '%'; drag.el.style.top = t * 100 + '%';
+        drag.el.style.width = Math.abs(p.x - drag.p0.x) * 100 + '%'; drag.el.style.height = Math.abs(p.y - drag.p0.y) * 100 + '%';
+      }
+      return;
+    }
+    const pg = e.target.closest && e.target.closest('.pg');
+    if (!pg || DRAFT) { if (!DRAFT) clearHover(); return; }
+    showHover(pg.dataset.side, segAt(pg.dataset.side, +pg.dataset.page, ptIn(pg, e)));
+  });
+  document.addEventListener('pointerup', e => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    const p = ptIn(d.pg, e);
+    if (d.el) {
+      d.el.remove();
+      const rect = [d.page, q4(Math.min(p.x, d.p0.x)), q4(Math.min(p.y, d.p0.y)), q4(Math.max(p.x, d.p0.x)), q4(Math.max(p.y, d.p0.y))];
+      if (rect[3] - rect[1] < .01 || rect[4] - rect[2] < .005) return;
+      const ss = segsIn(d.side, rect);
+      openEditor({ side: d.side, rects: [rect], seg_ids: ss.map(s => s.id), quote: textOf(ss, d.side) }, e);
+      return;
+    }
+    if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 10) return;
+    const s = segAt(d.side, d.page, p);
+    if (!s) return;
+    clearHover();
+    openEditor({ side: d.side, rects: rectsOf(s, d.side), seg_ids: [s.id], quote: s[d.side] }, e);
+  });
+
+  function openEditor(draft, ev) {
+    closeEditor();
+    DRAFT = Object.assign({ kind: mem('kind') || 'wording', note: '' }, draft);
+    paint();
+    const ed = document.createElement('div');
+    ed.className = 'ed'; ed.setAttribute('role', 'dialog'); ed.setAttribute('aria-label', '写批注');
+    const target = DRAFT.reply_to ? '回复作者的批注 A' + DRAFT.reply_to : (DRAFT.quote ? '' : '框选的区域（没有对应到正文句子，可以写明是哪个公式或图）');
+    ed.innerHTML = (target ? '<div class="by">' + esc(target) + '</div>' : '') +
+      (DRAFT.quote && !DRAFT.reply_to ? '<blockquote class="q">' + esc(DRAFT.quote.length > 220 ? DRAFT.quote.slice(0, 220) + '…' : DRAFT.quote) + '</blockquote>' : '') +
+      (DRAFT.reply_to ? '' : '<div class="kinds" role="group" aria-label="批注类型">' + KINDS.map(k => '<button type="button" data-k="' + k[0] + '" aria-pressed="' + (k[0] === DRAFT.kind) + '">' + k[1] + '</button>').join('') + '</div>') +
+      '<textarea placeholder="' + (DRAFT.reply_to ? '写下您的回复…' : '您的意见或修改建议…') + '" aria-label="批注内容"></textarea>' +
+      '<div class="row">' + (FB.reviewer ? '' : '<label>您的称呼 <input type="text" maxlength="40" placeholder="例如 王老师"></label>') +
+      '<button type="button" class="btn" data-ed="cancel">取消</button><button type="button" class="btn pri" data-ed="save">保存</button></div>';
+    document.body.appendChild(ed);
+    const ta = $('textarea', ed);
+    ta.value = DRAFT.note || '';
+    if (!narrow()) {
+      const W = ed.offsetWidth, H = ed.offsetHeight;
+      const x = Math.max(12, Math.min(window.innerWidth - W - 12, (ev ? ev.clientX : window.innerWidth / 2) - W / 2));
+      let y = (ev ? ev.clientY : window.innerHeight / 3) + 18;
+      if (y + H > window.innerHeight - 12) y = Math.max(12, (ev ? ev.clientY : 0) - H - 18);
+      ed.style.left = x + 'px'; ed.style.top = y + 'px';
+    }
+    setTimeout(() => ta.focus(), 20);
+    ed.addEventListener('pointerdown', e => e.stopPropagation());
+    ed.addEventListener('click', e => {
+      const k = e.target.closest('[data-k]');
+      if (k) { DRAFT.kind = k.dataset.k; mem('kind', DRAFT.kind); $$('[data-k]', ed).forEach(b => b.setAttribute('aria-pressed', String(b === k))); return; }
+      const b = e.target.closest('[data-ed]');
+      if (b && b.dataset.ed === 'cancel') closeEditor();
+      if (b && b.dataset.ed === 'save') saveDraft();
+    });
+    ta.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveDraft(); }
+    });
+  }
+  function closeEditor() {
+    const ed = $('.ed');
+    if (ed) ed.remove();
+    if (DRAFT) { DRAFT = null; paint(); }
+  }
+  function saveDraft() {
+    const ed = $('.ed');
+    if (!ed || !DRAFT) return;
+    const note = $('textarea', ed).value.trim();
+    const nm = $('input', ed);
+    if (nm && nm.value.trim()) { FB.reviewer = nm.value.trim().slice(0, 40); mem('reviewer', FB.reviewer); }
+    if (DRAFT.reply_to && !note) { $('textarea', ed).focus(); return; }
+    let n = DRAFT.id ? FB.notes.find(x => x.id === DRAFT.id) : null;
+    if (n) Object.assign(n, { note, kind: DRAFT.kind, edited: new Date().toISOString() });
+    else {
+      n = { id: rid(), n: ++FB.seq, side: DRAFT.side, rects: DRAFT.rects, seg_ids: DRAFT.seg_ids, quote: DRAFT.quote, kind: DRAFT.reply_to ? 'other' : DRAFT.kind,
+        note, reply_to: DRAFT.reply_to || null, created: new Date().toISOString() };
+      FB.notes.push(n);
+    }
+    saveFB();
+    const key = n.reply_to ? 'a' + n.reply_to : 'n' + n.id;
+    DRAFT = null; ed.remove();
+    renderList(); focus(key, false, true);
+  }
+  function editNote(id) {
+    const n = FB.notes.find(x => x.id === id);
+    if (!n) return;
+    const c = $('.card [data-nid="' + id + '"]');
+    const rc = c ? c.getBoundingClientRect() : null;
+    openEditor(Object.assign({}, n), rc ? { clientX: Math.max(220, rc.left - 220), clientY: rc.top } : null);
+  }
+  function replyTo(no, btn) {
+    const a = D.annos.find(x => x.no === no);
+    if (!a) return;
+    const old = FB.notes.find(n => n.reply_to === no);
+    if (old) { editNote(old.id); return; }
+    const rc = btn.getBoundingClientRect();
+    openEditor({ side: a.side, rects: a.rects, seg_ids: a.seg_ids || [], quote: a.quote, reply_to: no }, { clientX: Math.max(220, rc.left - 220), clientY: rc.top });
+  }
+  function delNote(id, btn) {
+    if (btn.dataset.sure !== '1') { btn.dataset.sure = '1'; btn.textContent = '再点一次删除'; setTimeout(() => { if (btn.isConnected) { btn.dataset.sure = ''; btn.textContent = '删除'; } }, 3000); return; }
+    FB.notes = FB.notes.filter(n => n.id !== id);
+    saveFB(); renderList(); paint();
+  }
+
+  // ---- 交回批注
+  function payload() {
+    return {
+      format: 'paper-workbench/review-feedback', version: 1,
+      source: { review_id: src.review_id, round_id: src.round_id, round: D.round, title: D.title, exported: D.exported },
+      reviewer: FB.reviewer || '老师', reviewer_id: FB.rid, written_at: new Date().toISOString(),
+      notes: FB.notes.map(n => ({ id: n.id, n: n.n, side: n.side, rects: n.rects, seg_ids: n.seg_ids, quote: n.quote, kind: n.kind, note: n.note, reply_to: n.reply_to }))
+    };
+  }
+  function fileName() { return (D.title + ' · ' + (FB.reviewer || '老师') + '的批注').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 90) + '.json'; }
+  function openOut() {
+    const n = FB.notes.length, r = FB.notes.filter(x => x.reply_to).length;
+    const m = document.createElement('div');
+    m.className = 'modal'; m.id = 'outmodal';
+    m.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="outt"><h3 id="outt">交回批注</h3>' +
+      (n ? '<p>您一共写了 <b>' + n + '</b> 条' + (r ? '（其中 ' + r + ' 条是回复）' : '') + '。点下面的按钮生成文件，再通过微信或邮件发回给作者。作者导入后，您的批注会出现在他的稿子上。</p>' +
+        (FB.reviewer ? '' : '<p><label>您的称呼 <input type="text" id="outname" maxlength="40" placeholder="例如 王老师" style="font:16px var(--sans);padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></label></p>') +
+        '<div class="row" style="justify-content:flex-start;flex-wrap:wrap"><button type="button" class="btn pri" data-o="dl">下载批注文件</button><button type="button" class="btn" data-o="copy">复制批注内容</button></div>' +
+        '<p class="ok" id="outok" hidden></p>' +
+        '<p style="font-size:13px;color:var(--muted)">如果点下载没有反应（比如在网页链接里打开时），请点「复制批注内容」，直接粘贴到微信或邮件里发给作者，效果一样。</p>' +
+        '<textarea id="outtext" readonly hidden aria-label="批注内容"></textarea>'
+        : '<p>您还没有写批注。点工具栏的「写批注」，在稿子上单击一句或框选一块区域就能开始。</p>') +
+      '<div class="row"><button type="button" class="btn" data-o="close">关闭</button></div></div>';
+    document.body.appendChild(m);
+    m.addEventListener('click', e => {
+      if (e.target === m) { m.remove(); return; }
+      const b = e.target.closest('[data-o]');
+      if (!b) return;
+      const nm = $('#outname', m);
+      if (nm && nm.value.trim()) { FB.reviewer = nm.value.trim().slice(0, 40); mem('reviewer', FB.reviewer); saveFB(); }
+      const text = JSON.stringify(payload());
+      const ok = msg => { const o = $('#outok', m); o.textContent = msg; o.hidden = false; FB.sent = sig(); saveFB(); };
+      if (b.dataset.o === 'close') m.remove();
+      if (b.dataset.o === 'dl') {
+        try {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+          a.download = fileName();
+          document.body.appendChild(a); a.click(); a.remove();
+          ok('已生成「' + fileName() + '」，在浏览器的下载文件夹里。');
+        } catch (er) { b.disabled = true; }
+      }
+      if (b.dataset.o === 'copy') {
+        const ta = $('#outtext', m);
+        ta.value = text; ta.hidden = false;
+        const fallback = () => { ta.select(); try { document.execCommand('copy'); ok('已复制，粘贴到微信或邮件里发给作者即可。'); } catch (er) { ok('请全选下面框里的内容，复制后发给作者。'); } };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => ok('已复制，粘贴到微信或邮件里发给作者即可。'), fallback);
+        else fallback();
+      }
+    });
+  }
+  window.addEventListener('beforeunload', e => {
+    if (FB.notes.length && FB.sent !== sig() && !canStore) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  // ---- 事件
+  document.addEventListener('click', e => {
+    const t = e.target;
+    if (t.closest('.ed') || t.closest('.modal')) return;
+    const m = t.closest('[data-m]');
+    if (m) { S.mode = m.dataset.m; mem('mode', S.mode); layout(); return; }
+    const f = t.closest('[data-f]');
+    if (f) { S.filter = f.dataset.f; $$('#filters [data-f]').forEach(b => b.setAttribute('aria-pressed', String(b === f))); renderList(); paint(); return; }
+    const z = t.closest('[data-z]');
+    if (z) { S.z = Math.max(.6, Math.min(2.4, Math.round((S.z + (+z.dataset.z) * .2) * 10) / 10)); document.documentElement.style.setProperty('--z', S.z); $('#zv').textContent = Math.round(S.z * 100) + '%'; return; }
+    if (t.closest('#writebtn')) { setWrite(!S.write); if (S.write && narrow()) $('#side').classList.remove('open'); return; }
+    if (t.closest('#outbtn')) { openOut(); return; }
+    if (t.closest('#listbtn')) { $('#side').classList.toggle('open'); return; }
+    if (t.closest('#closeside')) { $('#side').classList.remove('open'); return; }
+    const act = t.closest('[data-act]');
+    if (act) {
+      if (act.dataset.act === 'reply') replyTo(+act.dataset.no, act);
+      if (act.dataset.act === 'edit') editNote(act.dataset.nid);
+      if (act.dataset.act === 'del') delNote(act.dataset.nid, act);
+      return;
+    }
+    if (S.write) return;
+    const b = t.closest('.b[data-key]');
+    if (b) { if (narrow()) $('#side').classList.add('open'); focus(b.dataset.key, false, true); return; }
+    const c = t.closest('.card');
+    if (c && !t.closest('details')) { if (narrow()) $('#side').classList.remove('open'); focus(c.dataset.key, true, false); }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if ($('#outmodal')) { $('#outmodal').remove(); return; }
+      if ($('.ed')) { closeEditor(); return; }
+      if (S.write) { setWrite(false); return; }
+      $('#side').classList.remove('open');
+    }
+    if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('card')) { e.preventDefault(); e.target.click(); }
+  });
+  matchMedia('(max-width:900px)').addEventListener('change', layout);
+
+  layout(); renderCounts(); renderList(); paint();
+}
+</script>
+</body>
+</html>
